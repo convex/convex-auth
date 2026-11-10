@@ -7,11 +7,9 @@ export const {
   _internal_dangerous_createAuthorizationRequest,
   claimAuthorizationRequest,
   createTicket,
-  claimTicket,
   redeemTicket,
   linkAccount,
   getUserIdByAccount,
-  _internal_dangerous_createAccount,
   deleteUser,
 } = buildProviderFunctions<
   Doc<"authorizationRequests">,

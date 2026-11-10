@@ -24,26 +24,6 @@ import type { FunctionReference } from "convex/server";
 export type ComponentApi<Name extends string | undefined = string | undefined> =
   {
     public: {
-      _internal_dangerous_signIn: FunctionReference<
-        "mutation",
-        "internal",
-        {
-          accessTokenTtlSeconds: number;
-          claims: { method: string; profile: any };
-          componentPath: string;
-          onSignInHandle?: string;
-          refreshInactivityTimeoutSeconds: number;
-          sessionMaxLifetimeSeconds: number;
-          userId: string;
-        },
-        {
-          accessToken: string;
-          refreshToken: string;
-          refreshTokenExpiresAt: number;
-          userId: string;
-        },
-        Name
-      >;
       createSession: FunctionReference<
         "mutation",
         "internal",
