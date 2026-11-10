@@ -55,7 +55,8 @@ type HelperCall =
       kind: "createSession";
       method: string;
       profile: unknown;
-      // The claims of the authenticated-user attestation that the component signed.
+      // The claims of the authenticated-user attestation that the component
+      // signed.
       attested: Record<string, unknown>;
     };
 const helperCalls: HelperCall[] = [];
@@ -122,6 +123,9 @@ const fakeCore = {
           attested: decodeJwt(authenticatedUser),
         });
         return bundle;
+      },
+      attestSessionUser: async () => {
+        throw new Error("attestSessionUser is not used by redemption");
       },
       revokeOtherSessions: async () => {
         throw new Error("revokeOtherSessions is not used by redemption");

@@ -412,6 +412,9 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
           ...ttl,
         });
       },
+      attestSessionUser: async (): Promise<string | null> => {
+        return await ctx.runMutation(component.public.attestSessionUser, {});
+      },
     });
 
     const authMutation: AuthMutationBuilder<Profile> = (fn) =>

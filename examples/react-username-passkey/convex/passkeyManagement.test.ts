@@ -8,7 +8,7 @@
  */
 import { convexTest, type TestConvex } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
+import { registerCore, withSession } from "@convex-dev/auth/test";
 import { registerPasskey } from "@convex-dev/auth/components/passkey/test";
 // The software authenticator is a private package of this repository, not a
 // part of the public API of `@convex-dev/auth`. An app writes an authenticator
@@ -60,9 +60,12 @@ type User = {
   credential: TestCredential;
 };
 
-/** The caller as a signed-in user, the way a real access token identifies one. */
-const as = (t: T, user: Pick<User, "tokens">) =>
-  t.withIdentity(sessionIdentity(user.tokens));
+/**
+ * The caller as a signed-in user, with the real access token of the session:
+ * `finishAddPasskey` gets a session-user attestation from the core, which
+ * verifies the token itself.
+ */
+const as = (t: T, user: Pick<User, "tokens">) => withSession(t, user.tokens);
 
 /**
  * Build the `response` of a `create()` ceremony, spreadable into args.

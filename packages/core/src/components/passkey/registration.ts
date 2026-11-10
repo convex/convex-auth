@@ -51,7 +51,7 @@
  *    │                          │                                                            │
  *    │  finish adding a passkey │                                                            │
  *    ├─────────────────────────▶│                                                            │
- *    │                          │  _internal_dangerous_finishRegistrationForExistingUser()   │
+ *    │                          │  finishRegistrationForExistingUser(sessionUser)            │
  *    │                          ├───────────────────────────────────────────────────────────▶│     store the passkey
  *    │                          │◀───────────────────────────────────────────────────────────┤
  *    │◀─────────────────────────┤                                                            │
@@ -70,6 +70,7 @@ import {
   dangerouslyAttestUser,
   verifyAuthenticatedUser,
   verifyNewUser,
+  verifySessionUser,
 } from "../custom.ts";
 import { mutation, MutationCtx, query, QueryCtx } from "./_generated/server.ts";
 import { Doc, Id } from "./_generated/dataModel.ts";
@@ -145,8 +146,7 @@ export const startRegistrationForNewUser = mutation({
  * `authenticatedUser` is an authenticated-user attestation: a component
  * verified the user just before (for example `finishAuthentication` with an
  * existing passkey). The ceremony is bound to this user:
- * `_internal_dangerous_finishRegistrationForExistingUser` stores the passkey
- * only for this user.
+ * `finishRegistrationForExistingUser` stores the passkey only for this user.
  *
  * Throws when `authenticatedUser` is not a valid authenticated-user
  * attestation.
@@ -384,9 +384,12 @@ export const finishRegistrationForNewUser = mutation({
  * Finish a registration ceremony that `startRegistrationForExistingUser`
  * started.
  *
- * `verifiedUserId` is the signed-in user that adds the passkey. The caller
- * must have authenticated that user. It must be the same user that started
- * the ceremony.
+ * `sessionUser` is the session-user attestation of the core
+ * (`attestSessionUser`): the signed-in user adds the passkey. This user must
+ * be the user of the start, which an authenticated-user attestation proved.
+ * The attestation of the start cannot reach this call (it expires after one
+ * second, and the ceremony has a round trip to the client), but the ceremony
+ * is bound to that user.
  *
  * The function verifies the attestation with `@simplewebauthn/server`. Then
  * it stores the credential.
@@ -398,28 +401,26 @@ export const finishRegistrationForNewUser = mutation({
  * finish it. A ceremony that a different user started gets `PROTOCOL_ERROR`
  * too.
  *
- * DANGER: the start and the finish both trust the caller's `userId`. An
- * unverified `verifiedUserId` lets an attacker add their passkey to another
- * user's account.
- *
- * TODO: ensure that the user ID is the current user.
+ * Throws when `sessionUser` is not a valid session-user attestation of the
+ * core.
  */
-export const _internal_dangerous_finishRegistrationForExistingUser = mutation({
-  args: { ...finishRegistrationArgs, verifiedUserId: v.string() },
+export const finishRegistrationForExistingUser = mutation({
+  args: { ...finishRegistrationArgs, sessionUser: v.string() },
   returns: finishRegistrationResult,
   handler: async (ctx, args): Promise<FinishRegistrationResult> => {
+    const { userId } = await verifySessionUser(args.sessionUser);
     if (args.name !== undefined && !passkeyNameIsValid(args.name)) {
       return { success: false, userError: { error: "INVALID_NAME" } };
     }
     const result = await consumeRegistration(ctx, args, {
       kind: "existingUser",
-      userId: args.verifiedUserId,
+      userId,
     });
     if (result.userError !== null) {
       return { success: false, userError: result.userError };
     }
     const passkeyId = await ctx.db.insert("passkeys", {
-      userId: args.verifiedUserId,
+      userId,
       name: args.name,
       transports: args.response.response.transports,
       credentialId: result.credential.credentialId,
