@@ -32,10 +32,19 @@
     `createAnonymousAccount({ newUser })` (anonymous, which now creates the
     anonymous ID itself), and `linkAccount` (OAuth).
   - `setPasswordForExistingUser` (password),
-    `challenge.changeEmail.start` (email), and
+    `challenge.addEmail.start` (email), and
     `startRegistrationForExistingUser` (passkey) take an authenticated-user
     attestation (`authenticatedUser`) instead of a user ID.
     `_internal_dangerous_setPassword` is removed.
+  - The functions that change the data of the signed-in user take a
+    session-user attestation (`sessionUser`), which the core makes from the
+    access token of the session (`ctx.convexAuth.attestSessionUser()`):
+    `challenge.addEmail.complete` and `challenge.changeEmail.complete`
+    (email), and `finishRegistrationForExistingUser` (passkey, replaces
+    `_internal_dangerous_finishRegistrationForExistingUser`).
+    `challenge.changeEmail.start` takes a session-user attestation and an
+    authenticated-user attestation, and throws when the two users are
+    different.
   - The functions that verify a user return an authenticated-user attestation
     in their `authenticatedUser` field: `verifyPassword`,
     `setPasswordForNewUser`, `challenge.signUp.complete`,

@@ -3,6 +3,7 @@
 // becomes primary; a later address is secondary.
 
 import { Infer, v } from "convex/values";
+import { verifyAuthenticatedUser, verifySessionUser } from "../../custom.ts";
 import { mutation } from "../_generated/server.ts";
 import {
   ADD_EMAIL_TTL_MS,
@@ -38,22 +39,21 @@ export const check = mutation({
 });
 
 /**
- * Start an `addEmail` challenge for `userId`. Fails with `EMAIL_TAKEN` when
- * a user has already verified the address.
+ * Start an `addEmail` challenge for the user of the authenticated-user
+ * attestation `authenticatedUser`: a component verified the user just before
+ * (for example, with the current password). A verified address can recover
+ * the password of the account, thus the addition of an address requires a new
+ * authentication. Fails with `EMAIL_TAKEN` when a user has already verified
+ * the address.
  *
- * DANGER: `complete`, the second step of this challenge
- * (`challenge.addEmail.complete`), records the address on the `userId`
- * given here. It only checks that its own `userId` matches this one, thus an
- * unverified `userId` here lets an attacker attach their mailbox to another
- * user's account. `complete` needs no prefix: once this `userId` is right,
- * a wrong `userId` there fails with `WRONG_USER`.
- *
- * TODO: ensure that the user ID is the current user.
+ * Throws when `authenticatedUser` is not a valid authenticated-user
+ * attestation.
  */
-export const _internal_dangerous_start = mutation({
-  args: { ...vStartArgs, userId: v.string() },
+export const start = mutation({
+  args: { ...vStartArgs, authenticatedUser: v.string() },
   returns: startFreeAddressResult,
   handler: async (ctx, args): Promise<StartFreeAddressResult> => {
+    const { userId } = await verifyAuthenticatedUser(args.authenticatedUser);
     const error = await startFreeAddressPreconditions(
       ctx,
       args.email,
@@ -64,7 +64,7 @@ export const _internal_dangerous_start = mutation({
     }
     const created = await createChallengeAndSendEmail(ctx, {
       email: args.email,
-      purpose: { kind: "addEmail", userId: args.userId },
+      purpose: { kind: "addEmail", userId },
       ttlMs: ADD_EMAIL_TTL_MS,
       url: args.url,
       emailSender: args.emailSender,
@@ -85,16 +85,17 @@ const completeResult = v.union(
 type CompleteResult = Infer<typeof completeResult>;
 
 /**
- * Complete an `addEmail` challenge: record the address for the user. The
- * `userId` must be the one given at start; another user fails with
- * `WRONG_USER`, and the challenge stays. Fails with `EMAIL_TAKEN` when
- * another user verified the address after the start.
+ * Complete an `addEmail` challenge: record the address for the user.
+ * `sessionUser` is the session-user attestation of the core
+ * (`attestSessionUser`). The signed-in user must be the user of the start;
+ * another user fails with `WRONG_USER`, and the challenge stays. Fails with
+ * `EMAIL_TAKEN` when another user verified the address after the start.
  */
 export const complete = mutation({
-  args: { ...vClaimArgs, userId: v.string() },
+  args: { ...vClaimArgs, sessionUser: v.string() },
   returns: completeResult,
   handler: async (ctx, args): Promise<CompleteResult> => {
-    const { userId } = args;
+    const { userId } = await verifySessionUser(args.sessionUser);
     const claim = await claimChallenge(ctx, {
       emailCode: args.emailCode,
       browserSecret: args.browserSecret,

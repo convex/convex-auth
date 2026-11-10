@@ -665,7 +665,10 @@ export function setupEmailPassword<UsersTable extends string>(
             { newEmail, currentPassword },
           ): Promise<StartChangeEmailResult> => {
             const userId = await getAuthUserId(ctx, core.component);
-            if (userId === null) {
+            // The email component requires the session of the user: the core
+            // attests the signed-in user.
+            const sessionUser = await ctx.convexAuth.attestSessionUser();
+            if (userId === null || sessionUser === null) {
               return { success: false, userError: { error: "NOT_LOGGED_IN" } };
             }
 
@@ -691,6 +694,7 @@ export function setupEmailPassword<UsersTable extends string>(
               component.challenge.changeEmail.start,
               {
                 email: newEmail,
+                sessionUser,
                 // `verifyPassword` attested the user with the current
                 // password.
                 authenticatedUser: verifyResult.authenticatedUser,
@@ -722,13 +726,13 @@ export function setupEmailPassword<UsersTable extends string>(
             // The link is bound to the user who started the change, so the
             // same user must be signed in to complete it. Another user gets
             // `WRONG_USER`, and the link still works for the right user.
-            const userId = await getAuthUserId(ctx, core.component);
-            if (userId === null) {
+            const sessionUser = await ctx.convexAuth.attestSessionUser();
+            if (sessionUser === null) {
               return { success: false, userError: { error: "NOT_LOGGED_IN" } };
             }
             const complete = await ctx.runMutation(
               component.challenge.changeEmail.complete,
-              { emailCode, browserSecret, userId },
+              { emailCode, browserSecret, sessionUser },
             );
             if (!complete.success) {
               return { success: false, userError: complete.userError };
