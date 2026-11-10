@@ -7,9 +7,9 @@ import {
   type GenericMutationCtx,
 } from "convex/server";
 import type { PropertyValidators } from "convex/values";
+import { decodeJwt } from "jose";
 import { api, internal } from "./_generated/api.ts";
 import type { ComponentApi } from "./_generated/component.ts";
-import type { DataModel } from "./_generated/dataModel.ts";
 import schema from "./schema.ts";
 import { setupOauth, type OauthProfile } from "../../methods/oauth/server.ts";
 import {
@@ -21,11 +21,12 @@ import {
   generateRandomToken,
 } from "../../lib/oauth/crypto.ts";
 import { sha256Hex } from "../../lib/crypto.ts";
-import type {
-  AuthClaims,
-  BoundAuthHelpers,
-  TokenBundle,
-} from "../../lib/types.ts";
+import { registerAttestationSigner } from "../../lib/attestationSigner.fixture.ts";
+import {
+  NEW_USER_ATTESTATION,
+  USER_ATTESTATION,
+} from "../../lib/attestationKinds.ts";
+import type { BoundAuthHelpers, TokenBundle } from "../../lib/types.ts";
 import type {
   AuthCore,
   AuthMutationBuilder,
@@ -35,31 +36,40 @@ import type {
 /**
  * Tests for the app-side `completeSignIn` mutation produced by `setupOauth`,
  * run against the real OAuth component. The core helpers on `ctx.convexAuth`
- * are fakes, and component/core.test.ts covers the real ones.
+ * are fakes, and component/core.test.ts covers the real ones. The fake
+ * `createUser` signs real new-user attestations with a test signer at
+ * `auth`, thus the component checks them as it checks the core's.
  */
 
 /**
- * Calls to the fake `ctx.convexAuth.createUser` / `completeSignIn`.
- * The suite runs in one process, so tests read and reset this directly. A
- * `signIn` call also records the accounts that existed when it ran, so tests
- * can check that a new user's account is written before the app's `onSignIn`
- * would run.
+ * Calls to the fake `ctx.convexAuth.createUser` / `createSession`. The
+ * suite runs in one process, so tests read and reset this directly.
  */
-type HelperCall = {
-  kind: "createUser" | "signIn";
-  claims: AuthClaims;
-  userId?: string;
-  accountsAtSignIn?: { providerAccountId: string; userId: string }[];
-};
+type HelperCall =
+  | {
+      kind: "createUser";
+      method: string;
+      profile: unknown;
+    }
+  | {
+      kind: "createSession";
+      method: string;
+      profile: unknown;
+      // The claims of the user attestation that the component signed.
+      attested: Record<string, unknown>;
+    };
 const helperCalls: HelperCall[] = [];
 
 /**
- * When set, the fake helpers throw this instead of returning a bundle, modeling
- * the app rejecting the sign-in from its `createUser` / `onSignIn` callback.
+ * When set, the fake `createUser` throws this instead of creating a user,
+ * modeling the app rejecting the sign-in from its `createUser` callback.
  */
 const helperFailure = { error: undefined as Error | undefined };
 
-/** The bundle the fake helpers mint on success. */
+/** The ID of the user that the fake `createUser` creates. */
+const NEW_USER_ID = "user-new";
+
+/** The bundle the fake `createSession` mints. */
 const bundle: TokenBundle = {
   accessToken: "access-token-1",
   refreshToken: "refresh-token-1",
@@ -76,6 +86,9 @@ const completed = { status: "complete", tokens: bundle };
  */
 const invalidCode = { status: "error", userError: { error: "INVALID_CODE" } };
 
+/** The test signer at `auth`, which stands for the core. Set by `setup`. */
+let coreSigner: ReturnType<typeof registerAttestationSigner>;
+
 /** A fake core whose builders inject fake {@link BoundAuthHelpers}. */
 const fakeCore = {
   bindMethod: <MethodName extends string, Profile>({
@@ -83,38 +96,35 @@ const fakeCore = {
   }: {
     name: MethodName;
   }): MethodBuilders<Profile> => {
-    const makeConvexAuth = (
+    const helpers = (
       ctx: GenericMutationCtx<GenericDataModel>,
     ): BoundAuthHelpers<Profile> => ({
       createUser: async ({ profile }) => {
         helperCalls.push({
           kind: "createUser",
-          claims: { method: name, profile },
+          method: name,
+          profile,
         });
         if (helperFailure.error !== undefined) {
           throw helperFailure.error;
         }
-        return { userId: bundle.userId, newUser: "new-user-attestation" };
+        const newUser = await ctx.runMutation(coreSigner.signRef, {
+          claims: { aud: NEW_USER_ATTESTATION.audience, userId: NEW_USER_ID },
+          expiresInSeconds: 1,
+        });
+        return { userId: NEW_USER_ID, newUser };
       },
-      completeSignIn: async ({ userId, profile }) => {
-        // The fake core runs against the component's own schema.
-        const db = (ctx as unknown as GenericMutationCtx<DataModel>).db;
-        const accountsAtSignIn = (await db.query("accounts").collect()).map(
-          ({ providerAccountId, userId }) => ({ providerAccountId, userId }),
-        );
+      createSession: async ({ attestation, profile }) => {
         helperCalls.push({
-          kind: "signIn",
-          claims: { method: name, profile },
-          userId,
-          accountsAtSignIn,
+          kind: "createSession",
+          method: name,
+          profile,
+          attested: decodeJwt(attestation),
         });
-        if (helperFailure.error !== undefined) {
-          throw helperFailure.error;
-        }
         return bundle;
       },
-      createSession: async () => {
-        throw new Error("createSession is not used by redemption");
+      completeSignIn: async () => {
+        throw new Error("completeSignIn is not used by redemption");
       },
       revokeOtherSessions: async () => {
         throw new Error("revokeOtherSessions is not used by redemption");
@@ -129,7 +139,7 @@ const fakeCore = {
         returns: fn.returns,
         handler: (ctx, args) =>
           fn.handler(
-            { ...ctx, convexAuth: makeConvexAuth(ctx) },
+            { ...ctx, convexAuth: helpers(ctx) },
             args as Parameters<typeof fn.handler>[1],
           ),
       });
@@ -146,8 +156,6 @@ const options = {
 /** An OIDC-style catalog whose profile maps id_token claims (like Google). */
 const claimsCatalog = {
   authorizationEndpoint: "https://provider.example/authorize",
-  tokenEndpoint: "https://provider.example/token",
-  issuer: "https://provider.example",
   scopes: ["openid"],
   profile: ((claims) => ({
     id: claims!.sub,
@@ -162,8 +170,6 @@ const claimsCatalog = {
  */
 const userInfoCatalog = {
   authorizationEndpoint: "https://provider.example/authorize",
-  tokenEndpoint: "https://provider.example/token",
-  userInfoEndpoints: { user: "https://provider.example/user" },
   scopes: [],
   profile: ((_claims, userInfoResponses) => ({
     id: String(userInfoResponses!.user.id),
@@ -248,8 +254,24 @@ const completeSignInMissingId = makeFunctionReference<"mutation">(
   "testApp:completeSignInMissingId",
 );
 
-function setup() {
-  return convexTest(schema, modules);
+/**
+ * A component instance for an OIDC provider, whose account id is the `sub`
+ * claim. `env` overrides the provider settings of the instance.
+ */
+function setup(env: Record<string, string> = {}) {
+  const settings = {
+    TOKEN_ENDPOINT: "https://provider.example/token",
+    ISSUERS: "https://provider.example",
+    USERINFO_ENDPOINTS: "",
+    ACCOUNT_ID_FIELD: "",
+    ...env,
+  };
+  for (const [name, value] of Object.entries(settings)) {
+    vi.stubEnv(name, value);
+  }
+  const t = convexTest(schema, modules);
+  coreSigner = registerAttestationSigner(t, "auth");
+  return t;
 }
 
 /** Valid id_token claims for the acme provider's payloads. */
@@ -294,12 +316,13 @@ async function accounts(t: ReturnType<typeof setup>) {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   helperCalls.length = 0;
   helperFailure.error = undefined;
 });
 
 describe("completeSignIn", () => {
-  test("redeems a minted ticket into a session via the profile mapping", async () => {
+  test("signs up an unknown identity: creates the user, links the account, and creates a session", async () => {
     const t = setup();
     const code = await mintTicket(t);
 
@@ -309,40 +332,38 @@ describe("completeSignIn", () => {
     });
 
     expect(result).toEqual(completed);
-    // The decrypted payload flowed through the catalog's profile mapping
-    // into the fake helpers. The identity is unknown to the component, so
-    // redemption created a user, recorded its account, and only then signed
-    // it in...
-    const claims = {
-      method: "acme",
-      profile: { id: "acme-sub-1", email: "ada@example.com", name: "Ada" },
-    };
+    const profile = { id: "acme-sub-1", email: "ada@example.com", name: "Ada" };
     expect(helperCalls).toEqual([
-      { kind: "createUser", claims },
       {
-        kind: "signIn",
-        claims,
-        userId: bundle.userId,
-        accountsAtSignIn: [
-          { providerAccountId: "acme-sub-1", userId: bundle.userId },
-        ],
+        kind: "createUser",
+        method: "acme",
+        profile,
+      },
+      {
+        kind: "createSession",
+        method: "acme",
+        profile,
+        attested: expect.objectContaining({
+          aud: USER_ATTESTATION.audience,
+          userId: NEW_USER_ID,
+        }),
       },
     ]);
-    // ...and recorded an account for the new user.
     expect(await accounts(t)).toEqual([
-      { providerAccountId: "acme-sub-1", userId: bundle.userId },
+      { providerAccountId: "acme-sub-1", userId: NEW_USER_ID },
     ]);
   });
 
-  test("signs a returning identity in rather than signing it up again", async () => {
+  test("signs a returning identity in with an attestation for the user of its account", async () => {
     const t = setup();
     const code = await mintTicket(t);
-
-    // The identity already has an account.
-    await t.mutation(api.provider._internal_dangerous_createAccount, {
-      providerAccountId: "acme-sub-1",
-      userId: "user-7",
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accounts", {
+        providerAccountId: "acme-sub-1",
+        userId: "user-7",
+      });
     });
+
     const result = await t.mutation(completeSignInWithAcme, {
       code,
       state: "state-1",
@@ -351,22 +372,26 @@ describe("completeSignIn", () => {
     expect(result).toEqual(completed);
     expect(helperCalls).toEqual([
       {
-        kind: "signIn",
-        userId: "user-7",
-        claims: {
-          method: "acme",
-          profile: { id: "acme-sub-1", email: "ada@example.com", name: "Ada" },
-        },
-        accountsAtSignIn: [
-          { providerAccountId: "acme-sub-1", userId: "user-7" },
-        ],
+        kind: "createSession",
+        method: "acme",
+        profile: { id: "acme-sub-1", email: "ada@example.com", name: "Ada" },
+        attested: expect.objectContaining({
+          aud: USER_ATTESTATION.audience,
+          userId: "user-7",
+        }),
       },
     ]);
     expect(await accounts(t)).toHaveLength(1);
   });
 
-  test("passes userinfo responses to the profile mapping", async () => {
-    const t = setup();
+  test("reads the account id from a userinfo field set in the env", async () => {
+    const t = setup({
+      ISSUERS: "",
+      USERINFO_ENDPOINTS: JSON.stringify({
+        user: "https://provider.example/user",
+      }),
+      ACCOUNT_ID_FIELD: "user.id",
+    });
     const code = await mintTicket(t, {
       providerName: "acmeInfo",
       payload: { userInfoResponses: { user: { id: 42, login: "octocat" } } },
@@ -378,18 +403,13 @@ describe("completeSignIn", () => {
     });
 
     expect(result).toEqual(completed);
-    const claims = {
+    expect(helperCalls[0]).toEqual({
+      kind: "createUser",
       method: "acmeInfo",
       profile: { id: "42", login: "octocat" },
-    };
-    expect(helperCalls).toEqual([
-      { kind: "createUser", claims },
-      {
-        kind: "signIn",
-        claims,
-        userId: bundle.userId,
-        accountsAtSignIn: [{ providerAccountId: "42", userId: bundle.userId }],
-      },
+    });
+    expect(await accounts(t)).toEqual([
+      { providerAccountId: "42", userId: NEW_USER_ID },
     ]);
   });
 
@@ -437,9 +457,17 @@ describe("completeSignIn", () => {
       state: "state-1",
     });
     expect(second).toEqual(invalidCode);
-    // Only the first redemption reached the helpers: one sign-up and its
-    // sign-in.
-    expect(helperCalls).toHaveLength(2);
+    expect(
+      helperCalls.filter((call) => call.kind === "createSession"),
+    ).toHaveLength(1);
+  });
+
+  test("a ticket of another provider of the same component reports INVALID_CODE", async () => {
+    const t = setup();
+    const code = await mintTicket(t, { providerName: "acmeInfo" });
+    expect(
+      await t.mutation(completeSignInWithAcme, { code, state: "state-1" }),
+    ).toEqual(invalidCode);
   });
 
   test("an expired ticket reports INVALID_CODE", async () => {
@@ -456,22 +484,27 @@ describe("completeSignIn", () => {
     expect(helperCalls).toHaveLength(0);
   });
 
-  test("a profile mapping that returns an empty id throws", async () => {
+  test("a payload with no account id throws", async () => {
     const t = setup();
-    const code = await mintTicket(t, { providerName: "emptyId" });
-
+    const code = await mintTicket(t, {
+      payload: { claims: { email: "ada@example.com" } },
+    });
     await expect(
-      t.mutation(completeSignInEmptyId, { code, state: "state-1" }),
-    ).rejects.toThrow(/returned no id/);
+      t.mutation(completeSignInWithAcme, { code, state: "state-1" }),
+    ).rejects.toThrow("has no `sub` claim");
   });
 
-  test("a profile mapping that omits the id throws", async () => {
+  test("a profile mapping whose id is not the account id of the component throws", async () => {
     const t = setup();
-    const code = await mintTicket(t, { providerName: "missingId" });
-
+    const empty = await mintTicket(t, { providerName: "emptyId" });
     await expect(
-      t.mutation(completeSignInMissingId, { code, state: "state-1" }),
-    ).rejects.toThrow(/returned no id/);
+      t.mutation(completeSignInEmptyId, { code: empty, state: "state-1" }),
+    ).rejects.toThrow(/not the account id of the component/);
+
+    const missing = await mintTicket(t, { providerName: "missingId" });
+    await expect(
+      t.mutation(completeSignInMissingId, { code: missing, state: "state-1" }),
+    ).rejects.toThrow(/not the account id of the component/);
   });
 
   test("an app rejection rolls back the ticket claim", async () => {
