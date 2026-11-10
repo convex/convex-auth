@@ -69,19 +69,19 @@ export function setupAnonymous<UsersTable extends string>(
           returns: vSignInComplete,
           handler: async (ctx): Promise<SignInComplete> => {
             // Every anonymous sign-in is a new identity, so there is nothing
-            // to look up. Create the user without a session, record its
-            // account, and only then sign in, so that the app's `onSignIn`
-            // sees the account on the first sign-in too.
-            const { userId } = await ctx.convexAuth.createUser({
+            // to look up. Create the user without a session, let the
+            // component record its account, and only then sign in, so that
+            // the app's `onSignIn` sees the account on the first sign-in too.
+            const { newUser } = await ctx.convexAuth.createUser({
               profile: {},
             });
-            await ctx.runMutation(component.provider.createAnonymousAccount, {
-              userId,
-            });
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId,
+            const { attestation } = await ctx.runMutation(
+              component.provider.createAnonymousAccount,
+              { newUser },
+            );
+            const tokens = await ctx.convexAuth.createSession({
+              attestation,
               profile: {},
-              authenticatedBy: component,
             });
             return { status: "complete", tokens };
           },
