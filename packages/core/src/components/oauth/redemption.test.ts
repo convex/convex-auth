@@ -123,9 +123,6 @@ const fakeCore = {
         });
         return bundle;
       },
-      completeSignIn: async () => {
-        throw new Error("completeSignIn is not used by redemption");
-      },
       revokeOtherSessions: async () => {
         throw new Error("revokeOtherSessions is not used by redemption");
       },
