@@ -7,6 +7,7 @@ import { Infer, v } from "convex/values";
 import { mutation } from "../_generated/server.ts";
 import { ADD_EMAIL_TTL_MS, VALIDATE_EMAIL_COPY } from "../helpers.ts";
 import { normalizeEmail, startFreeAddressUserError } from "../validation.ts";
+import { verifyAuthenticatedUser } from "../../custom.ts";
 import {
   vStartArgs,
   vClaimArgs,
@@ -35,22 +36,19 @@ export const check = mutation({
 });
 
 /**
- * Start a `changeEmail` challenge for `userId`. Fails with `EMAIL_TAKEN`
- * when a user has already verified the address.
+ * Start a `changeEmail` challenge for the user of the authenticated-user
+ * attestation `authenticatedUser`: a component verified the user just before
+ * (for example, with the current password). Fails with `EMAIL_TAKEN` when a
+ * user has already verified the address.
  *
- * DANGER: `complete`, the second step of this challenge
- * (`challenge.changeEmail.complete`), records the address on the `userId`
- * given here. It only checks that its own `userId` matches this one, thus an
- * unverified `userId` here lets an attacker attach their mailbox to another
- * user's account. `complete` needs no prefix: once this `userId` is right,
- * a wrong `userId` there fails with `WRONG_USER`.
- *
- * TODO: ensure that the user ID is the current user.
+ * Throws when `authenticatedUser` is not a valid authenticated-user
+ * attestation.
  */
-export const _internal_dangerous_start = mutation({
-  args: { ...vStartArgs, userId: v.string() },
+export const start = mutation({
+  args: { ...vStartArgs, authenticatedUser: v.string() },
   returns: startFreeAddressResult,
   handler: async (ctx, args): Promise<StartFreeAddressResult> => {
+    const { userId } = await verifyAuthenticatedUser(args.authenticatedUser);
     const error = await startFreeAddressPreconditions(
       ctx,
       args.email,
@@ -61,7 +59,7 @@ export const _internal_dangerous_start = mutation({
     }
     const created = await createChallengeAndSendEmail(ctx, {
       email: args.email,
-      purpose: { kind: "changeEmail", userId: args.userId },
+      purpose: { kind: "changeEmail", userId },
       ttlMs: ADD_EMAIL_TTL_MS,
       url: args.url,
       emailSender: args.emailSender,
