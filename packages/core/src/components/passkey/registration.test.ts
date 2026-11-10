@@ -4,6 +4,7 @@ import { registerAttestationSigner } from "../../lib/attestationSigner.fixture.t
 import {
   NEW_USER_ATTESTATION,
   AUTHENTICATED_USER_ATTESTATION,
+  SESSION_USER_ATTESTATION,
 } from "../../lib/attestationKinds.ts";
 import { decodeJwt } from "jose";
 import { toArrayBuffer } from "./helpers.ts";
@@ -23,6 +24,7 @@ import {
 } from "@convex-dev/passkey-test-authenticator";
 import {
   authenticatedUserAttestation,
+  sessionUser,
   newUserAttestation,
   expectProtocolError,
   expectSameBytes,
@@ -149,14 +151,10 @@ async function registrationArgs(
           ...buildArgs(extra),
           newUser: options.newUser ?? (await newUserAttestation(t, userId)),
         })
-      : await t.mutation(
-          api.registration
-            ._internal_dangerous_finishRegistrationForExistingUser,
-          {
-            ...buildArgs(extra),
-            verifiedUserId: userId,
-          },
-        );
+      : await t.mutation(api.registration.finishRegistrationForExistingUser, {
+          ...buildArgs(extra),
+          sessionUser: await sessionUser(t, userId),
+        });
   return { credential, userHandle, args, finish };
 }
 
@@ -569,6 +567,31 @@ describe("finishRegistrationForNewUser", () => {
 });
 
 describe("finishRegistrationForExistingUser", () => {
+  test("refuses a token that is not a session-user attestation of the core, and keeps the challenge", async () => {
+    const t = setup();
+    const { args } = await registrationArgs(t, "user1");
+    for (const token of [
+      await authenticatedUserAttestation(t, "user1"),
+      await registerAttestationSigner(t, "authOther").attest(
+        SESSION_USER_ATTESTATION,
+        { userId: "user1" },
+      ),
+    ]) {
+      await expect(
+        t.mutation(api.registration.finishRegistrationForExistingUser, {
+          ...args,
+          sessionUser: token,
+        }),
+      ).rejects.toThrow("Invalid attestation");
+    }
+    expect(await t.run((ctx) => ctx.db.query("passkeys").collect())).toEqual(
+      [],
+    );
+    expect(
+      await t.run((ctx) => ctx.db.query("challenges").collect()),
+    ).toHaveLength(1);
+  });
+
   test("stores an ES256 passkey and consumes the challenge", async () => {
     const t = setup();
     const { credential, finish } = await registrationArgs(t, "user1", {
@@ -640,15 +663,11 @@ describe("finishRegistrationForExistingUser", () => {
       startUserId: null,
     });
     await expectProtocolError(
-      () =>
-        t.mutation(
-          api.registration
-            ._internal_dangerous_finishRegistrationForExistingUser,
-          {
-            ...args,
-            verifiedUserId: "user1",
-          },
-        ),
+      async () =>
+        await t.mutation(api.registration.finishRegistrationForExistingUser, {
+          ...args,
+          sessionUser: await sessionUser(t, "user1"),
+        }),
       "the ceremony comes from `newUser`",
     );
     expect(await t.run((ctx) => ctx.db.query("passkeys").collect())).toEqual(
@@ -892,26 +911,22 @@ describe("finishRegistration verification", () => {
     const t = setup();
     const { args } = await registrationArgs(t, "user1");
     await expectProtocolError(
-      () =>
-        t.mutation(
-          api.registration
-            ._internal_dangerous_finishRegistrationForExistingUser,
-          {
-            ...args,
-            verifiedUserId: "user1",
+      async () =>
+        await t.mutation(api.registration.finishRegistrationForExistingUser, {
+          ...args,
+          sessionUser: await sessionUser(t, "user1"),
+          response: {
+            ...args.response,
             response: {
-              ...args.response,
-              response: {
-                ...args.response.response,
-                clientDataJSON: toBase64URL(
-                  new TextEncoder().encode(
-                    JSON.stringify({ type: "webauthn.create", origin: ORIGIN }),
-                  ),
+              ...args.response.response,
+              clientDataJSON: toBase64URL(
+                new TextEncoder().encode(
+                  JSON.stringify({ type: "webauthn.create", origin: ORIGIN }),
                 ),
-              },
+              ),
             },
           },
-        ),
+        }),
       "the client data JSON carries no challenge",
     );
   });

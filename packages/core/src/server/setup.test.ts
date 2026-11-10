@@ -22,10 +22,14 @@ import { v } from "convex/values";
 import { describe, expect, test } from "vitest";
 import type { ComponentApi } from "../component/_generated/component.ts";
 import type { CreateUserFn, TokenBundle } from "../lib/types.ts";
-import { registerCore, sessionIdentity } from "../testing/core.ts";
+import { registerCore, sessionIdentity, withSession } from "../testing/core.ts";
+import { decodeJwt } from "jose";
 import { setupConvexAuth } from "./setup.ts";
 import { registerAttestationSigner } from "../lib/attestationSigner.fixture.ts";
-import { AUTHENTICATED_USER_ATTESTATION } from "../lib/attestationKinds.ts";
+import {
+  SESSION_USER_ATTESTATION,
+  AUTHENTICATED_USER_ATTESTATION,
+} from "../lib/attestationKinds.ts";
 
 const components = componentsGeneric() as unknown as {
   auth: ComponentApi<"auth">;
@@ -130,8 +134,15 @@ const revokeAllSessions = authMutation({
   },
 });
 
+const attestSessionUser = authMutation({
+  args: {},
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx) => await ctx.convexAuth.attestSessionUser(),
+});
+
 const testApp = {
   createUser,
+  attestSessionUser,
   signUp,
   signIn,
   revokeOtherSessions,
@@ -202,6 +213,53 @@ const signOutRef = makeFunctionReference<
   { refreshToken: string },
   null
 >("testApp:signOut");
+const attestCurrentUserRef = makeFunctionReference<
+  "mutation",
+  Record<string, never>,
+  string | null
+>("testApp:attestSessionUser");
+
+describe("ctx.convexAuth.attestSessionUser", () => {
+  test("attests the user of the session of the real access token", async () => {
+    const t = setup();
+    const tokens = await t.mutation(signUpRef, { accountId: "alice" });
+    const attestation = await withSession(t, tokens).mutation(
+      attestCurrentUserRef,
+      {},
+    );
+    expect(decodeJwt(attestation!)).toMatchObject({
+      aud: SESSION_USER_ATTESTATION.audience,
+      iss: `${process.env.CONVEX_CLOUD_URL}/components/auth`,
+      userId: "alice",
+    });
+  });
+
+  test("returns null for a session that no longer exists", async () => {
+    const t = setup();
+    const tokens = await t.mutation(signUpRef, { accountId: "alice" });
+    await t.mutation(signOutRef, { refreshToken: tokens.refreshToken });
+    expect(
+      await withSession(t, tokens).mutation(attestCurrentUserRef, {}),
+    ).toBeNull();
+  });
+
+  test("returns null with no auth token", async () => {
+    const t = setup();
+    expect(await t.mutation(attestCurrentUserRef, {})).toBeNull();
+  });
+
+  test("returns null for a token that the deployment did not sign", async () => {
+    const t = setup();
+    const tokens = await t.mutation(signUpRef, { accountId: "alice" });
+    // convex-test does not sign the token of `withIdentity`.
+    expect(
+      await t
+        .withIdentity(sessionIdentity(tokens))
+        .mutation(attestCurrentUserRef, {}),
+    ).toBeNull();
+  });
+});
+
 describe("ctx.convexAuth.revokeOtherSessions", () => {
   test("revokes every session of the user but the caller's", async () => {
     const t = setup();

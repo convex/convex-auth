@@ -248,14 +248,22 @@ export function finishAddPasskey(config: UsernamePasskeyConfig) {
       if (passkeys.length >= MAX_PASSKEYS_PER_USER) {
         return { success: false, userError: { error: "TOO_MANY_PASSKEYS" } };
       }
+      // The core attests the signed-in user. The registration ceremony is
+      // bound to the user that `verifyAddPasskey` authenticated again.
+      const sessionUser = await ctx.runMutation(
+        config.coreComponent.public.attestSessionUser,
+        {},
+      );
+      if (sessionUser === null) {
+        return { success: false, userError: { error: "NOT_LOGGED_IN" } };
+      }
 
       const registrationResult = await ctx.runMutation(
-        config.component.registration
-          ._internal_dangerous_finishRegistrationForExistingUser,
+        config.component.registration.finishRegistrationForExistingUser,
         {
           expectedRpId: config.rpId,
           expectedOrigin: config.origin,
-          verifiedUserId: userId,
+          sessionUser,
           response: args.response,
           // The app does not name a new passkey yet, thus the method names
           // it after the authenticator model.
@@ -277,8 +285,8 @@ export function finishAddPasskey(config: UsernamePasskeyConfig) {
         // A `PROTOCOL_ERROR` here also covers a registration ceremony that
         // belongs to a different user than the caller, which happens when the
         // caller signs in as a different user after the `verifyAddPasskey`
-        // call. `_internal_dangerous_finishRegistrationForExistingUser` compares the
-        // owner of the ceremony with `verifiedUserId`, thus this call needs no
+        // call. `finishRegistrationForExistingUser` compares the owner of the
+        // ceremony with the user of `sessionUser`, thus this call needs no
         // check of its own. See the same case in `verifyAddPasskey`.
         return { success: false, userError };
       }
