@@ -37,6 +37,7 @@ import {
   type ChallengeOfKind,
   type StartChallengeResult,
 } from "./common.ts";
+import { dangerouslyAttestUser } from "../../custom.ts";
 
 // The application's name for the flow. Opaque to the component.
 const vPurposeName = v.string();
@@ -127,19 +128,32 @@ export const start = mutation({
   },
 });
 
+const claimFailure = v.object({
+  success: v.literal(false),
+  userError: v.union(completeChallengeUserError, wrongUserUserError),
+});
+
+const vPeekSuccessFields = {
+  success: v.literal(true),
+  email: v.string(),
+  // The user that `email` is a verified address of when the function runs,
+  // or `null` when it is no user's verified address. When `start` got a
+  // user ID, it is this user.
+  emailOwnerId: v.union(v.string(), v.null()),
+};
+
+const peekResult = v.union(v.object(vPeekSuccessFields), claimFailure);
+type PeekResult = Infer<typeof peekResult>;
+
 const completeResult = v.union(
   v.object({
-    success: v.literal(true),
-    email: v.string(),
-    // The user that `email` is a verified address of when `complete` runs,
-    // or `null` when it is no user's verified address. When `start` got a
-    // user ID, it is this user.
-    emailOwnerId: v.union(v.string(), v.null()),
+    ...vPeekSuccessFields,
+    // An authenticated-user attestation for `emailOwnerId`, because the
+    // person proved control of a verified address of that user. `null` when
+    // `emailOwnerId` is `null`.
+    authenticatedUser: v.union(v.string(), v.null()),
   }),
-  v.object({
-    success: v.literal(false),
-    userError: v.union(completeChallengeUserError, wrongUserUserError),
-  }),
+  claimFailure,
 );
 type CompleteResult = Infer<typeof completeResult>;
 
@@ -163,7 +177,7 @@ function expectedPurpose(args: ObjectType<typeof vCompleteArgs>) {
 async function claimableResult(
   ctx: QueryCtx,
   row: ChallengeOfKind<"custom">,
-): Promise<CompleteResult> {
+): Promise<PeekResult> {
   const owner = await emailByNormalizedEmail(ctx, normalizeEmail(row.email));
   const emailOwnerId = owner === null ? null : owner.userId;
   const expectedUserId = row.purpose.userId;
@@ -182,15 +196,15 @@ async function claimableResult(
  * landing page calls it to tell the user that a link is dead before it asks
  * for input. It is a query, thus a subscribed page learns that the link was
  * claimed elsewhere, or that the cleanup loop erased it after it expired.
- * It takes the same arguments as `complete`.
+ * It takes the same arguments as `complete`. Its result has no attestation.
  *
  * A `peek` that passes does not guarantee that a later `complete` passes:
  * the link can expire or be claimed between the two calls.
  */
 export const peek = query({
   args: vCompleteArgs,
-  returns: completeResult,
-  handler: async (ctx, args): Promise<CompleteResult> => {
+  returns: peekResult,
+  handler: async (ctx, args): Promise<PeekResult> => {
     const claim = await findClaimableChallenge(ctx, {
       emailCode: args.emailCode,
       browserSecret: args.browserSecret,
@@ -231,7 +245,19 @@ export const complete = mutation({
     if (!claim.success) {
       return claim.failure;
     }
-    return await claimableResult(ctx, claim.row);
+    const result = await claimableResult(ctx, claim.row);
+    if (!result.success) {
+      return result;
+    }
+    return {
+      ...result,
+      authenticatedUser:
+        result.emailOwnerId === null
+          ? null
+          : await dangerouslyAttestUser(ctx, {
+              authenticatedUserId: result.emailOwnerId,
+            }),
+    };
   },
 });
 
@@ -264,10 +290,9 @@ type CompleteForNewUserResult = Infer<typeof completeForNewUserResult>;
  * same mutation has just created.
  *
  * TODO: with attestations, take `newUser` (the new-user attestation of the
- * core) instead of `userId`, like
- * `challenge.signUp._internal_dangerous_start` will, and return a user
- * attestation for that user. The function then verifies itself that the
- * user is new, and loses its `_internal_dangerous_` prefix.
+ * core) instead of `userId`, like `challenge.signUp.start` does, and return an
+ * authenticated-user attestation for that user. The function then verifies
+ * itself that the user is new, and loses its `_internal_dangerous_` prefix.
  */
 export const _internal_dangerous_completeForNewUser = mutation({
   args: { ...vClaimArgs, purpose: vPurposeName, userId: v.string() },

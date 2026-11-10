@@ -112,8 +112,9 @@ export type EmailPasswordOptions = {
    */
   component: ComponentApi;
   /**
-   * The mounted password component (`components.authPassword`). The
-   * method drives its `_internal_dangerous_setPassword` / `verifyPassword` mutations.
+   * The mounted password component (`components.authPassword`). The method
+   * drives its `setPasswordForNewUser`, `setPasswordForExistingUser`, and
+   * `verifyPassword` mutations.
    */
   passwordComponent: PasswordComponentApi;
   /** How the method sends emails. */
@@ -433,14 +434,16 @@ export function setupEmailPassword<UsersTable extends string>(
               return { success: false, userError: passwordError };
             }
 
-            const { userId } = await ctx.convexAuth.createUser({
+            // Create the user without a session: the session comes in
+            // `completeSignUp`, when the email component attests the user.
+            const { newUser } = await ctx.convexAuth.createUser({
               profile: {},
             });
 
             const setResult = await ctx.runMutation(
-              passwordComponent.public._internal_dangerous_setPassword,
+              passwordComponent.public.setPasswordForNewUser,
               {
-                userId,
+                newUser,
                 password,
                 minimumLength: DEFAULT_MIN_PASSWORD_LENGTH,
               },
@@ -456,11 +459,11 @@ export function setupEmailPassword<UsersTable extends string>(
             }
 
             const start = await ctx.runMutation(
-              component.challenge.signUp._internal_dangerous_start,
+              component.challenge.signUp.start,
               {
                 email,
                 // The user is new, so this first address becomes primary.
-                userId,
+                newUser,
                 url: urls.signUp,
                 emailSender: await senderConfig(),
               },
@@ -499,10 +502,11 @@ export function setupEmailPassword<UsersTable extends string>(
             if (!complete.success) {
               return { status: "error", userError: complete.userError };
             }
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId: complete.userId,
+            // The email component attested the user: the user proved
+            // control of the address.
+            const tokens = await ctx.convexAuth.createSession({
+              authenticatedUser: complete.authenticatedUser,
               profile: {},
-              authenticatedBy: component,
             });
             return { status: "complete", tokens };
           },
@@ -545,10 +549,9 @@ export function setupEmailPassword<UsersTable extends string>(
               return { status: "error", userError: verifyResult.userError };
             }
 
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId,
+            const tokens = await ctx.convexAuth.createSession({
+              authenticatedUser: verifyResult.authenticatedUser,
               profile: {},
-              authenticatedBy: passwordComponent,
             });
             return { status: "complete", tokens };
           },
@@ -612,10 +615,11 @@ export function setupEmailPassword<UsersTable extends string>(
               };
             }
 
+            // `verifyPassword` attested the user with the current password.
             const setResult = await ctx.runMutation(
-              passwordComponent.public._internal_dangerous_setPassword,
+              passwordComponent.public.setPasswordForExistingUser,
               {
-                userId,
+                authenticatedUser: verifyResult.authenticatedUser,
                 password: newPassword,
                 minimumLength: DEFAULT_MIN_PASSWORD_LENGTH,
               },
@@ -684,10 +688,12 @@ export function setupEmailPassword<UsersTable extends string>(
             }
 
             const start = await ctx.runMutation(
-              component.challenge.changeEmail._internal_dangerous_start,
+              component.challenge.changeEmail.start,
               {
                 email: newEmail,
-                userId,
+                // `verifyPassword` attested the user with the current
+                // password.
+                authenticatedUser: verifyResult.authenticatedUser,
                 url: urls.changeEmail,
                 emailSender: await senderConfig(),
               },
@@ -890,17 +896,19 @@ export function setupEmailPassword<UsersTable extends string>(
             // the password, because each of them passed the same ownership
             // challenge.
             const userId = complete.emailOwnerId;
-            if (userId === null) {
+            const authenticatedUser = complete.authenticatedUser;
+            if (userId === null || authenticatedUser === null) {
               return {
                 status: "error",
                 userError: { error: "INVALID_CHALLENGE" },
               };
             }
 
+            // The email component attested the owner of the address.
             const setResult = await ctx.runMutation(
-              passwordComponent.public._internal_dangerous_setPassword,
+              passwordComponent.public.setPasswordForExistingUser,
               {
-                userId,
+                authenticatedUser,
                 password: newPassword,
                 minimumLength: DEFAULT_MIN_PASSWORD_LENGTH,
               },
@@ -922,10 +930,9 @@ export function setupEmailPassword<UsersTable extends string>(
             // minting the new session, so it survives.
             await ctx.convexAuth.revokeAllSessions(userId);
 
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId,
+            const tokens = await ctx.convexAuth.createSession({
+              authenticatedUser,
               profile: {},
-              authenticatedBy: component,
             });
 
             // The notification goes to the primary address, which can be
