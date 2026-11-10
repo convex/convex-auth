@@ -1,12 +1,15 @@
 import type { Doc } from "./_generated/dataModel.ts";
 import { env, internalMutation, mutation, query } from "./_generated/server.ts";
 import { buildProviderFunctions } from "../../lib/oauth/providerFunctions.ts";
+import { subClaimAccountId } from "../../lib/oauth/dbHelpers.ts";
 
 export const {
   _internal_dangerous_createAuthorizationRequest,
   claimAuthorizationRequest,
   createTicket,
   claimTicket,
+  redeemTicket,
+  linkAccount,
   getUserIdByAccount,
   _internal_dangerous_createAccount,
   deleteUser,
@@ -19,4 +22,5 @@ export const {
   mutation,
   internalMutation,
   clientId: () => env.CLIENT_ID,
+  accountId: subClaimAccountId,
 });
