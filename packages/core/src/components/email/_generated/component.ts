@@ -38,7 +38,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         complete: FunctionReference<
           "mutation",
           "internal",
-          { browserSecret: string; emailCode: string; userId: string },
+          { browserSecret: string; emailCode: string; sessionUser: string },
           | { email: string; success: true; userId: string }
           | {
               success: false;
@@ -91,7 +91,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         complete: FunctionReference<
           "mutation",
           "internal",
-          { browserSecret: string; emailCode: string; userId: string },
+          { browserSecret: string; emailCode: string; sessionUser: string },
           | {
               email: string;
               previousEmail: string | null;
@@ -122,6 +122,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               retryAttempts: number;
               sendEmailHandle: string;
             };
+            sessionUser: string;
             url: string;
           },
           | { browserSecret: string; challengeId: string; success: true }

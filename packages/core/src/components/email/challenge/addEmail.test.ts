@@ -8,6 +8,7 @@ import { api } from "../_generated/api.ts";
 import {
   authenticatedUserAttestation,
   newUserAttestation,
+  sessionUser,
   seedEmail,
   seedChallenge,
   setup as setupComponent,
@@ -60,7 +61,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      sessionUser: await sessionUser(t, "user1"),
     });
     expect(result).toEqual({
       success: true,
@@ -87,7 +88,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      sessionUser: await sessionUser(t, "user1"),
     });
     expect(result).toMatchObject({ success: true });
     const emails = await t.query(api.verifiedEmails.getEmails, {
@@ -117,7 +118,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      sessionUser: await sessionUser(t, "user1"),
     });
     expect(result).toEqual({
       success: false,
@@ -142,7 +143,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      sessionUser: await sessionUser(t, "user1"),
     });
     expect(result).toMatchObject({
       success: true,
@@ -173,7 +174,7 @@ describe("challenge.addEmail.complete", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user1",
+        sessionUser: await sessionUser(t, "user1"),
       }),
     ).toEqual({ success: false, userError: { error: "EMAIL_TAKEN" } });
   });
@@ -193,7 +194,7 @@ describe("the userId of an addEmail challenge", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user2",
+        sessionUser: await sessionUser(t, "user2"),
       }),
     ).toEqual({ success: false, userError: { error: "WRONG_USER" } });
     // Nothing was recorded for either user, and the right user still works.
@@ -202,7 +203,7 @@ describe("the userId of an addEmail challenge", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user1",
+        sessionUser: await sessionUser(t, "user1"),
       }),
     ).toMatchObject({ success: true, userId: "user1" });
   });
@@ -215,6 +216,20 @@ describe("challenge.addEmail.start", () => {
       t.withRequestMetadata({ ip: IP }).mutation(api.challenge.addEmail.start, {
         ...(await startArgs(t)),
         authenticatedUser: await newUserAttestation(t, "user1"),
+      }),
+    ).rejects.toThrow("Invalid attestation");
+    expect(await sentEmails(t)).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("challenges").collect())).toEqual(
+      [],
+    );
+  });
+
+  test("refuses a session-user attestation: an added address needs a new authentication", async () => {
+    const t = setup();
+    await expect(
+      t.withRequestMetadata({ ip: IP }).mutation(api.challenge.addEmail.start, {
+        ...(await startArgs(t)),
+        authenticatedUser: await sessionUser(t, "user1"),
       }),
     ).rejects.toThrow("Invalid attestation");
     expect(await sentEmails(t)).toEqual([]);
@@ -256,9 +271,13 @@ describe("challenge.addEmail.start", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: emailCodeInLink(sent[0].text),
         browserSecret: result.browserSecret,
-        userId: "user1",
+        sessionUser: await sessionUser(t, "user1"),
       }),
-    ).toEqual({ success: true, userId: "user1", email: "alice@example.com" });
+    ).toMatchObject({
+      success: true,
+      userId: "user1",
+      email: "alice@example.com",
+    });
     expect(
       await t.query(api.verifiedEmails.getEmails, { userId: "user1" }),
     ).toEqual([{ email: "alice@example.com", isPrimary: true }]);
