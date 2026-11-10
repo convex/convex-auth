@@ -28,7 +28,8 @@ const METHOD_NAME = "usernamePassword";
 export type UsernamePasswordOptions = {
   /**
    * The mounted password component (`components.authPassword`). The
-   * recipe drives its `_internal_dangerous_setPassword` / `verifyPassword` mutations.
+   * recipe drives its `setPasswordForNewUser`, `setPassword`, and
+   * `verifyPassword` mutations.
    */
   component: ComponentApi;
   /**
@@ -148,7 +149,7 @@ export function setupUsernamePassword<UsersTable extends string>(
           ): Promise<SignUpResult> => {
             // Validate the username and the password *before* creating
             // anything, so invalid input never mints a session.
-            // (`setUsername` and `_internal_dangerous_setPassword` do the same checks
+            // (`setUsername` and `setPasswordForNewUser` do the same checks
             // again, but by then the account would already exist.)
             // TODO(nicolas) Make the first-party methods apply stronger validation rules by default
             const usernameError = validateUsernameFormat(username);
@@ -176,8 +177,11 @@ export function setupUsernamePassword<UsersTable extends string>(
 
             // Create the user without a session, store the username and the
             // password, and only then sign in, so that the app's `onSignIn`
-            // can read them on the first sign-in too.
-            const { userId } = await ctx.convexAuth.createUser({
+            // can read them on the first sign-in too. The core attests that
+            // the user is new, and the password component accepts only that
+            // attestation to store the password of a new user.
+
+            const { userId, newUser } = await ctx.convexAuth.createUser({
               profile: {},
             });
 
@@ -198,9 +202,9 @@ export function setupUsernamePassword<UsersTable extends string>(
             }
 
             const setResult = await ctx.runMutation(
-              component.public._internal_dangerous_setPassword,
+              component.public.setPasswordForNewUser,
               {
-                userId,
+                newUser,
                 password,
                 minimumLength: DEFAULT_MIN_PASSWORD_LENGTH,
               },
@@ -210,16 +214,19 @@ export function setupUsernamePassword<UsersTable extends string>(
               // so this call should not fail.
               // Throwing so that the transaction doesn’t commit.
               throw new Error(
-                "Unexpected error when setting the password: " + userError,
-                { cause: userError },
+                "Unexpected error when setting the password: " +
+                  setResult.userError.error,
+                { cause: setResult.userError },
               );
             }
 
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId,
+            // The password component attested the user, thus the core
+            // creates the session.
+            const tokens = await ctx.convexAuth.createSession({
+              attestation: setResult.attestation,
               profile: {},
-              authenticatedBy: component,
             });
+
             return { status: "complete", tokens };
           },
         }),
@@ -257,10 +264,9 @@ export function setupUsernamePassword<UsersTable extends string>(
               return { status: "error", userError: verifyResult.userError };
             }
 
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId,
+            const tokens = await ctx.convexAuth.createSession({
+              attestation: verifyResult.attestation,
               profile: {},
-              authenticatedBy: component,
             });
             return { status: "complete", tokens };
           },
@@ -324,10 +330,12 @@ export function setupUsernamePassword<UsersTable extends string>(
               };
             }
 
+            // `verifyPassword` attested the user with the current password,
+            // thus the password component accepts the new password.
             const setResult = await ctx.runMutation(
-              component.public._internal_dangerous_setPassword,
+              component.public.setPassword,
               {
-                userId,
+                user: verifyResult.attestation,
                 password: newPassword,
                 minimumLength: DEFAULT_MIN_PASSWORD_LENGTH,
               },
