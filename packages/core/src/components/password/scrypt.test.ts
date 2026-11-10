@@ -3,13 +3,19 @@ import { describe, expect, test } from "vitest";
 import { register as registerRateLimiter } from "@convex-dev/rate-limiter/test";
 import { api } from "./_generated/api.ts";
 import schema from "./schema.ts";
+import { registerAttestationSigner } from "../../lib/attestationSigner.fixture.ts";
+import { USER_ATTESTATION } from "../../lib/attestationKinds.ts";
 
 const modules = import.meta.glob("./**/*.ts");
 
 function setup() {
   const t = convexTest(schema, modules);
   registerRateLimiter(t);
-  return t;
+  // Register the test signer before the test runs a function: convex-test
+  // does not add a component that it registers later to a transaction that
+  // is open.
+  const verifier = registerAttestationSigner(t, "authVerifier");
+  return Object.assign(t, { verifier });
 }
 
 // Hashes made with `new Scrypt().hash(password)` of lucia 3.2.0, the hasher
@@ -91,8 +97,8 @@ describe("verifyPassword with a scrypt hash", () => {
   test("a new password replaces the scrypt hash with an argon2id hash", async () => {
     const t = setup();
     await insertHash(t, "alice", FIXTURES.ascii.phc);
-    await t.mutation(api.public._internal_dangerous_setPassword, {
-      userId: "alice",
+    await t.mutation(api.public.setPassword, {
+      user: await t.verifier.attest(USER_ATTESTATION, { userId: "alice" }),
       password: "a brand new passphrase",
       minimumLength: 10,
     });

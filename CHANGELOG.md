@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+### Upgrading from 2.1.0
+
+1. For each existing user, call the `markUserIdCreated({ userId })` function
+   of the core once (for example, in a migration over the users table). Do
+   this also for the users that the app creates or imports without the core.
+   Until then, `createUser` cannot tell that such a user is not new.
+2. Move the `tokenEndpoint`, `issuer`, and `userInfoEndpoints` of a custom
+   OAuth catalog to the env of its component in `convex.config.ts`
+   (`TOKEN_ENDPOINT`, `ISSUERS`, `USERINFO_ENDPOINTS`, `ACCOUNT_ID_FIELD`).
+
+### Breaking changes
+
+- Sessions now come only from user attestations: short-lived JWTs that a
+  component signs (with the key of the deployment) when it verifies a user.
+  The code of the app can no longer sign a user in without such a component.
+  - The core functions `_internal_dangerous_createUser` and
+    `_internal_dangerous_signIn` are replaced by `createUser` (creates the
+    user with no session, and returns a new-user attestation) and
+    `createSession` (takes a user attestation). The `ctx.convexAuth.completeSignIn`
+    helper is replaced by `createSession`.
+  - The components connect their data to a new user only with the new-user
+    attestation of the core: `setPasswordForNewUser` (password),
+    `challenge.signUp.start({ newUser })` and
+    `challenge.custom.completeForNewUser({ newUser })` (email),
+    `finishRegistrationForNewUser({ newUser })` (passkey),
+    `createAnonymousAccount({ newUser })` (anonymous, which now creates the
+    anonymous ID itself), and `linkAccount` (OAuth). `setPassword` and
+    `challenge.changeEmail.start` take a user attestation (`user`) instead of
+    a user ID. `_internal_dangerous_setPassword` is removed.
+  - The OAuth components redeem tickets themselves (`redeemTicket`), with a
+    fixed rule for the account ID. `claimTicket` and
+    `_internal_dangerous_createAccount` are removed.
+  - The core keeps the IDs of the users that it created or signed in, and
+    `createUser` refuses one of them. Thus the core never attests that an
+    existing user is new.
+- The custom OAuth component (`authOauth`) reads the token endpoint, the
+  issuers, the userinfo endpoints, and the account ID field from its env, not
+  from the `setupOauth` catalog.
+
 ## 2.1.0
 
 ### New

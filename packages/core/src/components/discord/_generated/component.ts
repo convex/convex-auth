@@ -24,25 +24,11 @@ import type { FunctionReference } from "convex/server";
 export type ComponentApi<Name extends string | undefined = string | undefined> =
   {
     provider: {
-      _internal_dangerous_createAccount: FunctionReference<
-        "mutation",
-        "internal",
-        { providerAccountId: string; userId: string },
-        null,
-        Name
-      >;
       _internal_dangerous_createAuthorizationRequest: FunctionReference<
         "mutation",
         "internal",
         { codeVerifier: string; redirectTo: string; stateHash: string },
         { callbackUrl: string; clientId: string },
-        Name
-      >;
-      claimTicket: FunctionReference<
-        "mutation",
-        "internal",
-        { stateHash: string; ticketCodeHash: string },
-        null | { encryptedPayload: string },
         Name
       >;
       deleteUser: FunctionReference<

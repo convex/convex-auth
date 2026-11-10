@@ -24,21 +24,6 @@ import type { FunctionReference } from "convex/server";
 export type ComponentApi<Name extends string | undefined = string | undefined> =
   {
     public: {
-      _internal_dangerous_setPassword: FunctionReference<
-        "mutation",
-        "internal",
-        { minimumLength: number; password: string; userId: string },
-        | { success: true }
-        | {
-            success: false;
-            userError:
-              | { error: "PASSWORD_TOO_SHORT"; minimumLength: number }
-              | { error: "PASSWORD_TOO_LONG"; maximumLength: number }
-              | { error: "PASSWORD_HAS_SURROUNDING_WHITESPACE" }
-              | { error: "PASSWORD_TOO_COMMON" };
-          },
-        Name
-      >;
       setPassword: FunctionReference<
         "mutation",
         "internal",

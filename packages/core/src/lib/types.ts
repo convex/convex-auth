@@ -206,8 +206,7 @@ export type ConvexAuthApi = {
  * authenticate users and the *core* component.
  *
  * After a sign-in method authenticates a user it produces this plain payload;
- * the app forwards it to the core's `_internal_dangerous_createUser`
- * or `_internal_dangerous_signIn`.
+ * the app forwards it to the core's `createUser` or `createSession`.
  * Sign-in methods never call the core directly, they only know how to produce
  * these claims.
  */
@@ -336,27 +335,6 @@ export type BoundAuthHelpers<Profile> = {
   createSession(args: {
     attestation: string;
     profile: Profile;
-  }): Promise<TokenBundle>;
-  /**
-   * Exchange a verified identity for a session.
-   *
-   * Call this once the sign-in method has authenticated an identity its own
-   * way (checking a password, say) and looked up its user id, or created the
-   * user with {@link BoundAuthHelpers.createUser}. The core runs the
-   * app's `onSignIn` callback if one is attached, and returns the tokens a
-   * client needs to make authenticated calls.
-   *
-   * The core doesn't check `userId`, so a wrong one signs the caller in as
-   * that user.
-   */
-  completeSignIn(args: {
-    userId: string;
-    profile: Profile;
-    /**
-     * The component that authenticated the user, for example
-     * `components.authPassword`. The session records its path.
-     */
-    authenticatedBy: object;
   }): Promise<TokenBundle>;
   /**
    * Revokes every session of the signed-in user other than the current one
