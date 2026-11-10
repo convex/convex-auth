@@ -6,6 +6,7 @@ import {
 } from "../../../testing/resend.ts";
 import { api } from "../_generated/api.ts";
 import {
+  currentUser,
   seedEmail,
   seedChallenge,
   setup as setupComponent,
@@ -28,7 +29,7 @@ async function startArgs(t: ReturnType<typeof setup>) {
     email: "alice@example.com",
     url: URL,
     emailSender: await stubEmailSender(t),
-    userId: "user1",
+    currentUser: await currentUser(t, "user1"),
   };
 }
 
@@ -58,7 +59,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      currentUser: await currentUser(t, "user1"),
     });
     expect(result).toEqual({
       success: true,
@@ -85,7 +86,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      currentUser: await currentUser(t, "user1"),
     });
     expect(result).toMatchObject({ success: true });
     const emails = await t.query(api.verifiedEmails.getEmails, {
@@ -115,7 +116,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      currentUser: await currentUser(t, "user1"),
     });
     expect(result).toEqual({
       success: false,
@@ -140,7 +141,7 @@ describe("challenge.addEmail.complete", () => {
     const result = await t.mutation(api.challenge.addEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      currentUser: await currentUser(t, "user1"),
     });
     expect(result).toMatchObject({
       success: true,
@@ -171,7 +172,7 @@ describe("challenge.addEmail.complete", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user1",
+        currentUser: await currentUser(t, "user1"),
       }),
     ).toEqual({ success: false, userError: { error: "EMAIL_TAKEN" } });
   });
@@ -191,7 +192,7 @@ describe("the userId of an addEmail challenge", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user2",
+        currentUser: await currentUser(t, "user2"),
       }),
     ).toEqual({ success: false, userError: { error: "WRONG_USER" } });
     // Nothing was recorded for either user, and the right user still works.
@@ -200,21 +201,18 @@ describe("the userId of an addEmail challenge", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user1",
+        currentUser: await currentUser(t, "user1"),
       }),
     ).toMatchObject({ success: true, userId: "user1" });
   });
 });
 
-describe("challenge.addEmail._internal_dangerous_start", () => {
+describe("challenge.addEmail.start", () => {
   test("sends a link and returns the secret", async () => {
     const t = setup();
     const result = await t
       .withRequestMetadata({ ip: IP })
-      .mutation(
-        api.challenge.addEmail._internal_dangerous_start,
-        await startArgs(t),
-      );
+      .mutation(api.challenge.addEmail.start, await startArgs(t));
     expect(result).toMatchObject({ success: true });
     if (!result.success) {
       throw new Error("unreachable");
@@ -243,9 +241,13 @@ describe("challenge.addEmail._internal_dangerous_start", () => {
       await t.mutation(api.challenge.addEmail.complete, {
         emailCode: emailCodeInLink(sent[0].text),
         browserSecret: result.browserSecret,
-        userId: "user1",
+        currentUser: await currentUser(t, "user1"),
       }),
-    ).toEqual({ success: true, userId: "user1", email: "alice@example.com" });
+    ).toMatchObject({
+      success: true,
+      userId: "user1",
+      email: "alice@example.com",
+    });
     expect(
       await t.query(api.verifiedEmails.getEmails, { userId: "user1" }),
     ).toEqual([{ email: "alice@example.com", isPrimary: true }]);
@@ -255,7 +257,7 @@ describe("challenge.addEmail._internal_dangerous_start", () => {
     const t = setup();
     const result = await t
       .withRequestMetadata({ ip: IP })
-      .mutation(api.challenge.addEmail._internal_dangerous_start, {
+      .mutation(api.challenge.addEmail.start, {
         ...(await startArgs(t)),
         email: "not-an-email",
       });
@@ -275,7 +277,7 @@ describe("challenge.addEmail._internal_dangerous_start", () => {
     for (const email of ["alice@example.com", "Alice@Example.COM"]) {
       const result = await t
         .withRequestMetadata({ ip: IP })
-        .mutation(api.challenge.addEmail._internal_dangerous_start, {
+        .mutation(api.challenge.addEmail.start, {
           ...(await startArgs(t)),
           email,
         });
@@ -291,12 +293,10 @@ describe("challenge.addEmail._internal_dangerous_start", () => {
     const t = setup();
     const args = await startArgs(t);
     const start = (email: string) =>
-      t
-        .withRequestMetadata({ ip: IP })
-        .mutation(api.challenge.addEmail._internal_dangerous_start, {
-          ...args,
-          email,
-        });
+      t.withRequestMetadata({ ip: IP }).mutation(api.challenge.addEmail.start, {
+        ...args,
+        email,
+      });
     for (let i = 0; i < 5; i++) {
       expect(await start("alice@example.com")).toMatchObject({ success: true });
     }
@@ -320,12 +320,10 @@ describe("challenge.addEmail._internal_dangerous_start", () => {
     const t = setup();
     const args = await startArgs(t);
     const start = (ip: string, email: string) =>
-      t
-        .withRequestMetadata({ ip })
-        .mutation(api.challenge.addEmail._internal_dangerous_start, {
-          ...args,
-          email,
-        });
+      t.withRequestMetadata({ ip }).mutation(api.challenge.addEmail.start, {
+        ...args,
+        email,
+      });
     for (let i = 0; i < 20; i++) {
       expect(await start(IP, `user${i}@example.com`)).toMatchObject({
         success: true,
@@ -346,7 +344,7 @@ describe("challenge.addEmail._internal_dangerous_start", () => {
     const args = await startArgs(t);
     await t
       .withRequestMetadata({ ip: IP })
-      .mutation(api.challenge.addEmail._internal_dangerous_start, {
+      .mutation(api.challenge.addEmail.start, {
         ...args,
         url: `${URL}?flow=signUp`,
       });
@@ -363,7 +361,7 @@ describe("challenge.addEmail._internal_dangerous_start", () => {
     const args = await startArgs(t);
     await t
       .withRequestMetadata({ ip: IP })
-      .mutation(api.challenge.addEmail._internal_dangerous_start, args);
+      .mutation(api.challenge.addEmail.start, args);
     const [sent] = await sentEmails(t);
     expect(sent.from).toBe(args.emailSender.from);
   });
@@ -383,10 +381,7 @@ describe("challenge.addEmail.check", () => {
     }
     const start = await t
       .withRequestMetadata({ ip: IP })
-      .mutation(
-        api.challenge.addEmail._internal_dangerous_start,
-        await startArgs(t),
-      );
+      .mutation(api.challenge.addEmail.start, await startArgs(t));
     expect(start).toMatchObject({ success: true });
   });
 
@@ -405,7 +400,7 @@ describe("challenge.addEmail.check", () => {
     for (let i = 0; i < 5; i++) {
       await t
         .withRequestMetadata({ ip: IP })
-        .mutation(api.challenge.addEmail._internal_dangerous_start, args);
+        .mutation(api.challenge.addEmail.start, args);
     }
     expect(await check("alice@example.com")).toMatchObject({
       error: "RATE_LIMITED",
@@ -429,10 +424,7 @@ describe("the cleanup loop", () => {
 
     await t
       .withRequestMetadata({ ip: IP })
-      .mutation(
-        api.challenge.addEmail._internal_dangerous_start,
-        await startArgs(t),
-      );
+      .mutation(api.challenge.addEmail.start, await startArgs(t));
     // The loop runs in scheduled functions; let them all complete.
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
