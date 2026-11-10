@@ -194,7 +194,9 @@ export function verifyAddPasskey(config: UsernamePasskeyConfig) {
       const { challenge, userHandle, excludeCredentials } =
         await ctx.runMutation(
           config.component.registration.startRegistrationForExistingUser,
-          { verifiedUserId: userId },
+          // `finishAuthentication` attested the user with an existing
+          // passkey: the user authenticated again to add a passkey.
+          { authenticatedUser: authenticationResult.authenticatedUser },
         );
       const username = await ctx.runQuery(
         config.usernameComponent.public.getUsername,

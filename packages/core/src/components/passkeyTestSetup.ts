@@ -13,18 +13,67 @@ import {
 } from "@convex-dev/passkey-test-authenticator";
 import { api } from "./passkey/_generated/api.ts";
 import schema from "./passkey/schema.ts";
+import { registerAttestationSigner } from "../lib/attestationSigner.fixture.ts";
+import {
+  AUTHENTICATED_USER_ATTESTATION,
+  NEW_USER_ATTESTATION,
+} from "../lib/attestationKinds.ts";
 
 export const modules = import.meta.glob("./passkey/**/*.ts");
+
+const coreSigners = new WeakMap<
+  object,
+  ReturnType<typeof registerAttestationSigner>
+>();
+const verifierSigners = new WeakMap<
+  object,
+  ReturnType<typeof registerAttestationSigner>
+>();
 
 /**
  * Make a test instance of the component. The component mounts the batch
  * worker (the ceremony mutations ping the cleanup loop), so register it
  * with the test instance too.
+ *
+ * The function also registers the test signers of the core (`auth`) and of a
+ * component that verifies users (`authPassword`). Register
+ * every component before the test runs a function: convex-test does not add
+ * a component that it registers later to a transaction that is open, for
+ * example a function of the cleanup loop that runs in the background.
  */
 export function setup(): TestConvex<typeof schema> {
   const t = convexTest(schema, modules);
   registerBatchWorker(t);
+  coreSigners.set(t, registerAttestationSigner(t, "auth"));
+  verifierSigners.set(t, registerAttestationSigner(t, "authPassword"));
   return t;
+}
+
+/** A new-user attestation of the core for `userId`. */
+export async function newUserAttestation(
+  t: object,
+  userId: string,
+): Promise<string> {
+  const signer = coreSigners.get(t);
+  if (signer === undefined) {
+    throw new Error("Make the test instance with `setup`.");
+  }
+  return await signer.attest(NEW_USER_ATTESTATION, { userId });
+}
+
+/**
+ * An authenticated-user attestation for `userId`, as if a different component
+ * verified the user (for example the password component).
+ */
+export async function authenticatedUserAttestation(
+  t: object,
+  userId: string,
+): Promise<string> {
+  const signer = verifierSigners.get(t);
+  if (signer === undefined) {
+    throw new Error("Make the test instance with `setup`.");
+  }
+  return await signer.attest(AUTHENTICATED_USER_ATTESTATION, { userId });
 }
 
 /** Assert that two byte buffers hold the same bytes. */
@@ -70,7 +119,7 @@ export async function register(
   const credential = options.credential ?? (await generateES256Credential());
   const { challenge } = await t.mutation(
     api.registration.startRegistrationForExistingUser,
-    { verifiedUserId: userId },
+    { authenticatedUser: await authenticatedUserAttestation(t, userId) },
   );
   const authData = await buildAuthenticatorData({
     rpId: RP_ID,
