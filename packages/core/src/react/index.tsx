@@ -33,6 +33,7 @@ import {
   ConvexAuthActionsContext,
   ConvexAuthTokenContext,
   useAuth,
+  useDisposeOnUnmount,
 } from "./client.tsx";
 
 export {
@@ -126,6 +127,11 @@ type ConvexAuthProviderProps = (AuthClientProps | ConvexClientProps) & {
  *   return <ConvexAuthProvider auth={auth}>{children}</ConvexAuthProvider>;
  * }
  * ```
+ *
+ * The provider starts the auth client of the `auth` prop and leaves it
+ * running when it unmounts, so a remounted provider shows the session at
+ * once. With the `client` and `api` props, the provider creates the auth
+ * client and disposes it when the provider unmounts.
  */
 export function ConvexAuthProvider(props: ConvexAuthProviderProps) {
   if (props.auth !== undefined && props.client !== undefined) {
@@ -154,6 +160,7 @@ export function ConvexAuthProvider(props: ConvexAuthProviderProps) {
     // The provider builds the auth client once per `client` prop and ignores
     // changes to the other props.
   }, [props.auth, props.client]);
+  useDisposeOnUnmount(props.auth === undefined ? authClient : null);
 
   return (
     <AuthProvider authClient={authClient}>
