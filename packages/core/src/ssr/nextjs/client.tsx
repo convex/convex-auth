@@ -174,6 +174,9 @@ export function ConvexAuthNextjsProvider({
       },
       storage: storage ?? defaultStorage(),
       storageNamespace: convex.url,
+      // The SSR host may have refreshed the session, so this is the freshest
+      // access token.
+      initialAccessToken: initialToken,
       ambientSignIns: {
         signIns: ambientSignIns ?? [oauth()],
         signInApi,
@@ -206,9 +209,7 @@ export function ConvexAuthNextjsProvider({
   );
 
   return (
-    // The SSR host may have refreshed the session, so `initialToken` is the
-    // freshest access token.
-    <AuthProvider authClient={authClient} initialToken={initialToken}>
+    <AuthProvider authClient={authClient}>
       <ConvexProviderWithAuth client={convex} useAuth={useAuth}>
         <SessionWatcher isAuthenticated={isAuthenticated} />
         {children}
