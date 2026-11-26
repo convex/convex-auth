@@ -2,8 +2,9 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { ConvexReactClient } from "convex/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import type { AuthClient } from "../../browser/sessionManager.ts";
 import { InMemoryStorage, JWT_STORAGE_KEY } from "../../browser/storage.ts";
-import { useAuthToken } from "../../react/index.tsx";
+import { useAuthClient, useAuthToken } from "../../react/index.tsx";
 import { ConvexAuthNextjsProvider } from "./client.tsx";
 
 const NAMESPACE = "https://happy-animal-123.convex.cloud";
@@ -58,5 +59,28 @@ describe("ConvexAuthNextjsProvider", () => {
     await waitFor(() => expect(tokens.at(-1)).toBe("access-ssr"));
     expect(tokens).not.toContain("stale-access");
     expect(storage.getItem(JWT_KEY)).toBe("access-ssr");
+  });
+
+  test("unmounting the provider disposes its auth client", () => {
+    const captured: AuthClient[] = [];
+    function Capture() {
+      captured.push(useAuthClient());
+      return null;
+    }
+    const { unmount } = render(
+      <ConvexAuthNextjsProvider
+        client={makeConvexClient()}
+        storage={new InMemoryStorage()}
+        ambientSignIns={[]}
+        isAuthenticatedFunctionName="auth:isAuthenticated"
+      >
+        <Capture />
+      </ConvexAuthNextjsProvider>,
+    );
+    const dispose = vi.spyOn(captured[0]!, "dispose");
+
+    unmount();
+
+    expect(dispose).toHaveBeenCalledOnce();
   });
 });
