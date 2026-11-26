@@ -107,68 +107,29 @@ describe("React bindings", () => {
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
-  test("a new auth client gets the current value of the initialToken prop", async () => {
-    const first = makeClient().client;
-    const second = makeClient().client;
-    const { rerender } = render(
-      <AuthProvider authClient={first} initialToken="access-1">
-        hi
-      </AuthProvider>,
-    );
-    rerender(
-      <AuthProvider authClient={second} initialToken="access-2">
-        hi
-      </AuthProvider>,
-    );
-
-    await waitFor(() => expect(second.getAccessToken()).toBe("access-2"));
-  });
-
-  test("changing only the initialToken prop doesn't init the auth client again", async () => {
-    const { client } = makeClient();
-    const init = vi.spyOn(client, "init");
-    const { rerender } = render(
-      <AuthProvider authClient={client} initialToken="access-1">
-        hi
-      </AuthProvider>,
-    );
-    rerender(
-      <AuthProvider authClient={client} initialToken="access-2">
-        hi
-      </AuthProvider>,
-    );
-
-    expect(init).toHaveBeenCalledOnce();
-    await waitFor(() => expect(client.getAccessToken()).toBe("access-1"));
-  });
-
-  test("a remounted provider reports loading until it loads the stored session", async () => {
+  test("a remounted provider shows the session at once without reading storage", async () => {
     const { client, storage } = makeClient();
-    await client.init();
-    await client.setSession(bundle(1));
-    client.dispose();
+    const { result, unmount } = renderAuth(client);
+    await waitFor(() => expect(result.current.auth.isLoading).toBe(false));
+    await act(async () => {
+      await result.current.actions.setSession(bundle(1));
+    });
+    unmount();
+    const getItem = vi.spyOn(storage, "getItem");
     const states: Array<{ isLoading: boolean; token: string | null }> = [];
     function Capture() {
       states.push({ isLoading: useAuth().isLoading, token: useAuthToken() });
       return null;
     }
 
-    // Another tab signed in as someone else while no provider was mounted.
-    storage.setItem(`${JWT_STORAGE_KEY}_${SUFFIX}`, "access-2");
-    storage.setItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`, "refresh-2");
     render(
       <AuthProvider authClient={client}>
         <Capture />
       </AuthProvider>,
     );
 
-    expect(states[0]!.isLoading).toBe(true);
-    await waitFor(() =>
-      expect(states.at(-1)).toEqual({ isLoading: false, token: "access-2" }),
-    );
-    expect(
-      states.some((state) => !state.isLoading && state.token === "access-1"),
-    ).toBe(false);
+    expect(states[0]).toEqual({ isLoading: false, token: "access-1" });
+    expect(getItem).not.toHaveBeenCalled();
   });
 
   test("reports loading then unauthenticated for an empty store", async () => {

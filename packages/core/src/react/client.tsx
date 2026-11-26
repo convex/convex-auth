@@ -8,7 +8,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useSyncExternalStore,
 } from "react";
 import type { AuthSignInApi } from "../browser/ambientSignInClient.ts";
@@ -147,15 +146,9 @@ export function SessionWatcher({
  */
 export function AuthProvider({
   authClient,
-  initialToken,
   children,
 }: {
   authClient: AuthClient;
-  /**
-   * An access token that an SSR host rendered into the page. The first
-   * `init` call stores it.
-   */
-  initialToken?: string | null;
   children: ReactNode;
 }) {
   const state = useSyncExternalStore(
@@ -164,21 +157,11 @@ export function AuthProvider({
     getServerSnapshot,
   );
 
-  // Keep the latest token in a ref instead of the effect's dependencies,
-  // because the client uses the token on its first `init` only.
-  const initialTokenRef = useRef(initialToken);
-  useEffect(() => {
-    initialTokenRef.current = initialToken;
-  });
-
   useEffect(() => {
     // In StrictMode (dev) React runs this mount → cleanup → mount on the same
-    // client instance, so it is init'd, disposed, then init'd again. That's
-    // fine because init()/dispose() are symmetric, and the second init()
-    // re-attaches the cross-tab listener the dispose() removed. Effects never
-    // run on a server, so a client that a server shares never receives a
-    // user's token here.
-    void authClient.init({ initialToken: initialTokenRef.current });
+    // client instance. The second init() re-attaches the cross-tab listener
+    // that dispose() removed.
+    void authClient.init();
     return () => authClient.dispose();
   }, [authClient]);
 
