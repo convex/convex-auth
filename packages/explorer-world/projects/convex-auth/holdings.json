@@ -13,16 +13,8 @@
             "when": {
               "isLoading": true
             },
-            "value": "loading, tokens {tokens}",
+            "value": "loading",
             "compare": "{tokens}"
-          },
-          {
-            "step": "state",
-            "reporter": "module:browser/sessionManager",
-            "when": {
-              "isLoading": true
-            },
-            "value": "loading"
           },
           {
             "step": "state",
@@ -30,7 +22,7 @@
             "when": {
               "isAuthenticated": true
             },
-            "value": "signed in, tokens {tokens}",
+            "value": "signed in \u00b7 tokens {tokens}",
             "compare": "{tokens}"
           },
           {
@@ -47,22 +39,15 @@
             "when": {
               "isAuthenticated": false
             },
-            "value": "signed out, tokens {tokens}",
+            "value": "signed out",
             "compare": "{tokens}"
-          },
-          {
-            "step": "state",
-            "reporter": "module:browser/sessionManager",
-            "when": {
-              "isAuthenticated": false
-            },
-            "value": "signed out"
           },
           {
             "step": "session.set",
             "reporter": "module:browser/sessionManager",
-            "value": "takes tokens {tokens}, not yet published",
-            "compare": "{tokens}"
+            "value": "taking tokens {tokens}",
+            "compare": "{tokens}",
+            "note": "not yet published"
           }
         ],
         "lives": "document"
@@ -222,8 +207,9 @@
               "key": "__convexAuthJWT",
               "cleared": true
             },
-            "value": "empty, from another tab",
-            "compare": "none"
+            "value": "empty",
+            "compare": "none",
+            "note": "from another tab"
           },
           {
             "step": "crossTab.change",
@@ -232,8 +218,9 @@
               "key": "__convexAuthJWT",
               "cleared": false
             },
-            "value": "tokens {tokens}, from another tab",
-            "compare": "{tokens}"
+            "value": "tokens {tokens}",
+            "compare": "{tokens}",
+            "note": "from another tab"
           }
         ],
         "calls": [
@@ -422,8 +409,9 @@
               "key": "__convexAuthRefreshToken",
               "cleared": true
             },
-            "value": "empty, from another tab",
-            "compare": "none"
+            "value": "empty",
+            "compare": "none",
+            "note": "from another tab"
           },
           {
             "step": "crossTab.change",
@@ -432,8 +420,9 @@
               "key": "__convexAuthRefreshToken",
               "cleared": false
             },
-            "value": "tokens {tokens}, from another tab",
-            "compare": "{tokens}"
+            "value": "tokens {tokens}",
+            "compare": "{tokens}",
+            "note": "from another tab"
           }
         ],
         "calls": [

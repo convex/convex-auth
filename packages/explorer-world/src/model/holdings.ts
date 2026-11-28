@@ -69,6 +69,8 @@ export interface SetRule extends StepMatch {
    * it. A rule whose fields the reports do not give does not apply.
    */
   value: string;
+  /** A fact to show small beside the value, filled the same way. */
+  note?: string;
   /** What an {@link AgreeDef} compares, filled the same way (`{tokens}`). */
   compare?: string;
   /** The part it is tied to while it has this value, filled the same way (`store:{area}`). */
@@ -110,6 +112,7 @@ export interface Change {
   holding: string;
   /** Null when the page left the document that held it. */
   value: string | null;
+  note: string | null;
   compare: string | null;
   tie: string | null;
   source: Source;
@@ -123,8 +126,10 @@ export interface HoldingAt {
   place?: string;
   /** Its value, or null when no report set it yet. */
   value: string | null;
-  /** Its value, or "not known yet". */
+  /** Its value, or "not known yet": a few plain words, for a first-time viewer. */
   text: string;
+  /** A fact about the value to show small beside it, when the rule gives one. */
+  note: string | null;
   /**
    * The step that set it, and the value and step before. For a holding the
    * page dropped with its document, the page event that left it (`step` is
@@ -158,6 +163,8 @@ export interface OutOfStep {
 
 export interface PartHoldings {
   part: string;
+  /** The page, or null when the part has holdings on none. */
+  page: string | null;
   t: number;
   holdings: HoldingAt[];
   open: OpenCall[];
@@ -165,13 +172,20 @@ export interface PartHoldings {
   agree: OutOfStep[];
 }
 
+/**
+ * Holdings are per page: two tabs of an app each hold their own. A call
+ * that leaves `page` out means the only page the part has holdings on, and
+ * throws when it has several.
+ */
 export interface Holdings {
-  /** What `part` holds at shown time `t`. */
-  at(part: string, t: number): PartHoldings;
-  /** Every change of the part's holdings, in order: for flashes. */
-  changes(part: string): Change[];
+  /** What `part` holds on `page` at shown time `t`. */
+  at(part: string, t: number, page?: string): PartHoldings;
+  /** Every change of the part's holdings on `page`, in order: for flashes. */
+  changes(part: string, page?: string): Change[];
   /** The parts the table names. */
   parts: string[];
+  /** The pages a part has holdings on, in the order they first had one. */
+  pages(part: string): string[];
 }
 
 export const NOT_KNOWN = "not known yet";
@@ -214,19 +228,29 @@ function scopeOf(item: PlacedItem["item"]): string {
   return item.order?.page ?? "";
 }
 
+/** The page an item happened on. */
+function pageOf(item: PlacedItem["item"]): string {
+  return item.order?.page ?? item.op?.split("|")[0] ?? item.part;
+}
+
 /** Build the holdings of a recording from its placed items (shown order). */
 export function holdingsOf(
   items: readonly PlacedItem[],
   table: HoldingsTable,
 ): Holdings {
+  // All by `part@page`.
+  const at = (part: string, page: string) => `${part}@${page}`;
   const changes = new Map<string, Change[]>();
   const through = new Map<string, Source[]>();
   const calls = new Map<string, (OpenCall & { closedAt: number | null })[]>();
-  // The questions not answered yet, by part, holding, rule, scope and match.
+  // The questions not answered yet, by part, page, holding, rule, document and match.
   const pending = new Map<
     string,
     { detail: Detail; call: OpenCall & { closedAt: number | null } }
   >();
+  const pagesOf = new Map<string, string[]>();
+  const push = <T>(map: Map<string, T[]>, key: string, value: T) =>
+    map.set(key, [...(map.get(key) ?? []), value]);
 
   const order = items
     .map((p, i) => ({ p, i }))
@@ -234,20 +258,21 @@ export function holdingsOf(
     .sort((a, b) => a.p.at - b.p.at || a.i - b.i);
 
   for (const [part, defs] of Object.entries(table.holders)) {
-    changes.set(part, []);
-    calls.set(part, []);
     for (const { p, i } of order) {
       const item = p.item;
+      const page = pageOf(item);
+      const here = at(part, page);
       if (item.newDocument) {
         for (const def of defs)
           if (
             def.lives === "document" &&
-            (changes.get(part)!.findLast((c) => c.holding === def.id)?.value ??
+            (changes.get(here)?.findLast((c) => c.holding === def.id)?.value ??
               null) !== null
           )
-            changes.get(part)!.push({
+            push(changes, here, {
               holding: def.id,
               value: null,
+              note: null,
               compare: null,
               tie: null,
               source: {
@@ -272,7 +297,7 @@ export function holdingsOf(
         (def.calls ?? []).forEach((rule, r) => {
           const key = (d: Detail) =>
             [
-              part,
+              here,
               def.id,
               r,
               scopeOf(item),
@@ -287,7 +312,7 @@ export function holdingsOf(
               asked: source,
               closedAt: null,
             };
-            calls.get(part)!.push(call);
+            push(calls, here, call);
             pending.set(key(detail), { detail, call });
           } else if (matches(rule.answered, item)) {
             const open = pending.get(key(detail));
@@ -302,25 +327,37 @@ export function holdingsOf(
           const { asked } = answer;
           const value = fill(rule.value, detail, asked);
           if (value === null) continue;
-          changes.get(part)!.push({
+          push(changes, here, {
             holding: def.id,
             value,
+            note: rule.note ? fill(rule.note, detail, asked) : null,
             compare: rule.compare ? fill(rule.compare, detail, asked) : null,
             tie: rule.tie ? fill(rule.tie, detail, asked) : null,
             source,
           });
           break;
         }
-        if ((def.through ?? []).some((m) => matches(m, item))) {
-          const k = `${part}#${def.id}`;
-          through.set(k, [...(through.get(k) ?? []), source]);
-        }
+        if ((def.through ?? []).some((m) => matches(m, item)))
+          push(through, `${here}#${def.id}`, source);
       }
+      if (changes.has(here) && !pagesOf.get(part)?.includes(page))
+        push(pagesOf, part, page);
     }
   }
 
-  const holdingAt = (part: string, def: HoldingDef, t: number): HoldingAt => {
-    const own = (changes.get(part) ?? []).filter(
+  /** The page asked for, or the only page the part has holdings on. */
+  const pageFor = (part: string, page?: string): string | null => {
+    if (page !== undefined) return page;
+    const pages = pagesOf.get(part) ?? [];
+    if (pages.length > 1)
+      throw new Error(
+        `${part} has holdings on ${pages.length} pages (${pages.join(", ")}): name one`,
+      );
+    return pages[0] ?? null;
+  };
+
+  const holdingAt = (here: string, def: HoldingDef, t: number): HoldingAt => {
+    const own = (changes.get(here) ?? []).filter(
       (c) => c.holding === def.id && c.source.at <= t,
     );
     const last = own.at(-1) ?? null;
@@ -332,32 +369,40 @@ export function holdingsOf(
       ...(def.place ? { place: def.place } : {}),
       value: last?.value ?? null,
       text: last?.value ?? NOT_KNOWN,
+      note: last?.note ?? null,
       setBy: last?.source ?? null,
       before: prev ? { value: prev.value, setBy: prev.source } : null,
       compare: last?.compare ?? null,
       tie: last?.tie ?? null,
-      through: (through.get(`${part}#${def.id}`) ?? []).filter(
+      through: (through.get(`${here}#${def.id}`) ?? []).filter(
         (s) => s.at <= t,
       ),
     };
   };
 
-  const valueOf = (ref: string, t: number): string | null => {
+  const valueOf = (ref: string, page: string, t: number): string | null => {
     const [part, id] = ref.split("#");
     const def = table.holders[part]?.find((d) => d.id === id);
-    return def ? holdingAt(part, def, t).compare : null;
+    return def ? holdingAt(at(part, page), def, t).compare : null;
   };
 
   return {
     parts: Object.keys(table.holders),
-    changes: (part) => changes.get(part) ?? [],
-    at(part, t) {
+    pages: (part) => pagesOf.get(part) ?? [],
+    changes: (part, page) => {
+      const p = pageFor(part, page);
+      return p === null ? [] : (changes.get(at(part, p)) ?? []);
+    },
+    at(part, t, page) {
+      const p = pageFor(part, page);
+      const here = at(part, p ?? "");
       const defs = table.holders[part] ?? [];
       return {
         part,
+        page: p,
         t,
-        holdings: defs.map((d) => holdingAt(part, d, t)),
-        open: (calls.get(part) ?? [])
+        holdings: defs.map((d) => holdingAt(here, d, t)),
+        open: (calls.get(here) ?? [])
           .filter(
             (c) => c.asked.at <= t && (c.closedAt === null || c.closedAt > t),
           )
@@ -366,8 +411,8 @@ export function holdingsOf(
           .filter((a) => a.pair.some((r) => r.startsWith(`${part}#`)))
           .map((a) => {
             const values: [string | null, string | null] = [
-              valueOf(a.pair[0], t),
-              valueOf(a.pair[1], t),
+              valueOf(a.pair[0], p ?? "", t),
+              valueOf(a.pair[1], p ?? "", t),
             ];
             return {
               name: a.name,

@@ -88,8 +88,8 @@ describe("the reload fixture", () => {
 
   test("memory goes loading, then signed out", () => {
     expect(valuesOf(h, "session").slice(0, 2)).toEqual([
-      "loading, tokens none",
-      "signed out, tokens none",
+      "loading",
+      "signed out",
     ]);
   });
 
@@ -113,7 +113,7 @@ describe("the reload fixture", () => {
     const at = valueAt(h, "session", left.source.at);
     expect(at).toMatchObject({
       text: NOT_KNOWN,
-      before: { value: "signed out, tokens none" },
+      before: { value: "signed out" },
     });
     expect(items[left.source.item].item.newDocument).toBe(true);
     // The stored keys outlive the document.
@@ -129,8 +129,9 @@ describe("the first-load race", () => {
     );
     const end = actionEnd(RACE);
     const at = h.at(SM, end);
-    expect(valueAt(h, "session", end).text).toBe("signed out, tokens none");
+    expect(valueAt(h, "session", end).text).toBe("signed out");
     expect(valueAt(h, "jwt", end).text).toBe("tokens 1");
+    expect(h.pages(SM)).toEqual(["page:p1"]);
     expect(at.agree).toEqual([
       expect.objectContaining({ values: ["none", "1"], differ: true }),
     ]);
@@ -225,6 +226,24 @@ describe("the rules", () => {
     });
     expect(h.at("p", 3).open.map((c) => c.what)).toEqual(["put 8"]);
     expect(h.at("p", 4).holdings[0].compare).toBe("8");
+  });
+
+  test("each page holds its own, and a page must be named when there are several", () => {
+    const on = (page: string, p: PlacedItem): PlacedItem => ({
+      ...p,
+      item: { ...p.item, op: `${page}|load1|1` },
+    });
+    const h = holdingsOf(
+      [
+        on("tab1", item(1, "look", { n: 1 })),
+        on("tab2", item(2, "look", { n: 2 })),
+      ],
+      rules,
+    );
+    expect(h.pages("p")).toEqual(["tab1", "tab2"]);
+    expect(h.at("p", 3, "tab1").holdings[0].text).toBe("holds 1");
+    expect(h.at("p", 3, "tab2").holdings[0].text).toBe("holds 2");
+    expect(() => h.at("p", 3)).toThrow(/2 pages/);
   });
 
   test("a rule whose fields the report lacks does not apply, and no value is made up", () => {
