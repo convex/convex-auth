@@ -8,7 +8,7 @@
   },
   "stops": [
     {
-      "say": "The page loads and React mounts the React provider (the auth provider). ConvexAuthProvider built the client; this provider, inside it, is the one that starts it.",
+      "say": "The page loads and React mounts the React provider (the auth provider). It is the part that starts the client.",
       "pin": {
         "step": "provider.mount"
       },
@@ -17,81 +17,80 @@
       }
     },
     {
-      "say": "The session manager (the client) starts. First it listens for changes from other tabs, then it reports that it is loading.",
+      "say": "The session manager (the client) starts. First it attaches its storage listener to localStorage: from now on it hears what other tabs change there.",
       "pin": {
-        "op": "init"
+        "step": "crossTab.listen"
       },
       "look": {
         "part": "module:browser/sessionManager",
-        "open": true,
-        "inside": "init"
+        "open": true
       },
+      "holdings": [
+        {
+          "part": "module:browser/sessionManager",
+          "id": "listener"
+        }
+      ],
       "checks": [
         {
-          "say": "It listens for changes from other tabs.",
-          "has": {
-            "step": "crossTab.listen"
-          }
-        },
-        {
-          "say": "It reports that it is loading.",
-          "has": {
-            "step": "state",
-            "detail": {
-              "initial": true,
-              "isLoading": true
-            }
+          "say": "The storage listener is listening.",
+          "held": {
+            "part": "module:browser/sessionManager",
+            "id": "listener",
+            "value": "listening"
           }
         }
       ]
     },
     {
-      "say": "The session manager (the client) reads the session from storage: both keys, once. Memory does not take what it read yet: that waits for the reads to come back.",
+      "say": "It reports that it is loading, then reads both keys from storage, one after the other. The stored access token came back empty; the stored refresh token is being read now. Memory does not take what it read yet: it is still loading.",
       "pin": {
-        "from": {
-          "step": "storage.read.asked",
-          "detail": {
-            "key": "__convexAuthJWT"
-          }
-        },
-        "to": {
-          "step": "storage.read",
-          "detail": {
-            "key": "__convexAuthRefreshToken"
-          }
+        "step": "storage.read.asked",
+        "detail": {
+          "key": "__convexAuthRefreshToken"
         }
       },
       "look": {
         "part": "module:browser/sessionManager",
-        "open": true,
-        "inside": "__convexAuthJWT, __convexAuthRefreshToken"
-      }
-    },
-    {
-      "say": "React's StrictMode unmounts the React provider on purpose (in development only). The provider stops the session manager (the client) it started, and the client stops listening to other tabs.",
-      "pin": {
-        "from": {
-          "step": "provider.unmount"
-        },
-        "to": {
-          "step": "dispose"
-        }
+        "open": true
       },
-      "look": {
-        "part": "module:browser/sessionManager",
-        "open": true,
-        "inside": "dispose"
-      }
+      "holdings": [
+        {
+          "part": "module:browser/sessionManager",
+          "id": "session"
+        },
+        {
+          "part": "module:browser/sessionManager",
+          "id": "jwt"
+        },
+        {
+          "part": "module:browser/sessionManager",
+          "id": "refresh"
+        }
+      ],
+      "checks": [
+        {
+          "say": "The session in memory is loading.",
+          "held": {
+            "part": "module:browser/sessionManager",
+            "id": "session",
+            "value": "loading"
+          }
+        },
+        {
+          "say": "The stored refresh token is being read.",
+          "held": {
+            "part": "module:browser/sessionManager",
+            "id": "refresh",
+            "value": "being read"
+          }
+        }
+      ]
     },
     {
-      "say": "From here until the session manager (the client) listens again, nothing is listening. A change made in another tab now would be missed, and memory would drift from storage. This gap is where the drift bugs live.",
+      "say": "React's StrictMode unmounts the React provider on purpose, in development only.",
       "pin": {
-        "from": {
-          "step": "dispose"
-        },
-        "to": {
-          "step": "crossTab.listen"
-        }
+        "step": "provider.unmount"
       },
       "look": {
         "part": "module:browser/sessionManager",
@@ -99,29 +98,73 @@
       }
     },
     {
-      "say": "React mounts the React provider again.",
+      "say": "The provider stops the session manager (the client) it started: the client takes its storage listener off. From here, nothing is listening.",
+      "pin": {
+        "step": "dispose"
+      },
+      "look": {
+        "part": "module:browser/sessionManager",
+        "open": true
+      },
+      "holdings": [
+        {
+          "part": "module:browser/sessionManager",
+          "id": "listener"
+        }
+      ],
+      "checks": [
+        {
+          "say": "The storage listener is not listening.",
+          "held": {
+            "part": "module:browser/sessionManager",
+            "id": "listener",
+            "value": "not listening"
+          }
+        }
+      ]
+    },
+    {
+      "say": "React mounts the React provider again. Still nothing is listening: a change made in another tab now would be missed, and memory would drift from storage. This gap is where the drift bugs live.",
       "pin": {
         "step": "provider.mount"
       },
       "look": {
-        "part": "module:react/client"
-      }
+        "part": "module:browser/sessionManager",
+        "open": true
+      },
+      "holdings": [
+        {
+          "part": "module:browser/sessionManager",
+          "id": "listener"
+        }
+      ]
     },
     {
-      "say": "The React provider starts the same session manager (the client) again. This time the client only listens again: it does not start over, and it does not read storage a second time.",
+      "say": "The React provider starts the same session manager (the client) again. This time it only attaches its storage listener again: it does not start over, and it reads nothing from storage.",
       "pin": {
-        "op": "init"
+        "step": "crossTab.listen"
       },
       "look": {
         "part": "module:browser/sessionManager",
-        "open": true,
-        "inside": "init"
+        "open": true
       },
+      "holdings": [
+        {
+          "part": "module:browser/sessionManager",
+          "id": "listener"
+        },
+        {
+          "part": "module:browser/sessionManager",
+          "id": "session"
+        }
+      ],
       "checks": [
         {
-          "say": "It listens for changes from other tabs again.",
-          "has": {
-            "step": "crossTab.listen"
+          "say": "The storage listener is listening again.",
+          "held": {
+            "part": "module:browser/sessionManager",
+            "id": "listener",
+            "value": "listening"
           }
         },
         {
@@ -131,15 +174,15 @@
           }
         },
         {
-          "say": "No storage read was reported in this start.",
+          "say": "No storage read was asked in this start.",
           "not": {
-            "step": "storage.read"
+            "step": "storage.read.asked"
           }
         }
       ]
     },
     {
-      "say": "Only now does the session manager (the client) finish its first start: memory takes what it read, and the client stops loading. Memory agrees with storage: signed in or signed out, as storage said. The list shows this line under the first start, where it belongs, though it came last.",
+      "say": "Only now does the first start finish: memory takes what it read and stops loading. It is signed out, in step with the stored access token. The list shows this line under the first start, where it belongs, though it came last.",
       "pin": {
         "step": "state",
         "detail": {
@@ -148,14 +191,31 @@
       },
       "look": {
         "part": "module:browser/sessionManager",
-        "open": true,
-        "inside": "state"
+        "open": true
       },
+      "holdings": [
+        {
+          "part": "module:browser/sessionManager",
+          "id": "session"
+        },
+        {
+          "part": "module:browser/sessionManager",
+          "id": "jwt"
+        }
+      ],
       "checks": [
         {
           "say": "It belongs to the first start.",
           "has": {
             "step": "init"
+          }
+        },
+        {
+          "say": "The session in memory is signed out.",
+          "held": {
+            "part": "module:browser/sessionManager",
+            "id": "session",
+            "value": "signed out"
           }
         }
       ]

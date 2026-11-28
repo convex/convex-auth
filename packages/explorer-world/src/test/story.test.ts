@@ -16,13 +16,29 @@ import {
   type Story,
 } from "../model/story.ts";
 import { prepareProject, PROJECTS, worldFromEvents } from "../project.ts";
+import { holdingsOf } from "../model/holdings.ts";
+import { holdings as table } from "../../projects/convex-auth/holdings.ts";
 
 const project = prepareProject(PROJECTS["convex-auth"]);
 const events = parseNdjson(
   readFileSync(new URL("./fixtures/reload.ndjson", import.meta.url), "utf8"),
 );
-const sectionsOf = (evs: Event[]) =>
-  playByPlayOf(worldFromEvents(project, evs, "live").world);
+/** The list of a run, and what its parts hold (`model/holdings.ts`). */
+const runOf = (evs: Event[]) => {
+  const world = worldFromEvents(project, evs, "live").world;
+  const h = holdingsOf(world.timeline.items, table);
+  return {
+    sections: playByPlayOf(world),
+    held: (part: string, id: string, t: number) =>
+      h.at(part, t).holdings.find((x) => x.id === id)?.text ?? null,
+  };
+};
+const sectionsOf = (evs: Event[]) => runOf(evs).sections;
+/** A story bound to a run, with what its parts hold. */
+const bindTo = (s: Story, evs: Event[], opts: { skip?: number } = {}) => {
+  const run = runOf(evs);
+  return bindStory(s, run.sections, { ...opts, held: run.held });
+};
 const sections = sectionsOf(events);
 const story = project.source.stories!.find(
   (s) => s.id === "who-starts-the-client",
@@ -72,7 +88,7 @@ describe("a line is found", () => {
 });
 
 describe("story 1 on a reload", () => {
-  const bound = bindStory(story, sections);
+  const bound = bindTo(story, events);
 
   test("binds to the press, and every stop holds", () => {
     expect(bound.section?.title).toBe("Reload the page");
@@ -86,12 +102,12 @@ describe("story 1 on a reload", () => {
   });
 
   test("each pin is looked for after the stop before", () => {
-    const [mount, start, reads, , gap, again, restart, settled] = bound.stops;
+    const [mount, start, reads, , stopped, again, restart, settled] =
+      bound.stops;
     expect(start.line!.at).toBeGreaterThanOrEqual(mount.line!.at);
-    expect(reads.line!.detail?.key).toBe("__convexAuthJWT");
-    expect(reads.to!.detail?.key).toBe("__convexAuthRefreshToken");
+    expect(reads.line!.detail?.key).toBe("__convexAuthRefreshToken");
     // The second mount and start are the ones after the stop.
-    expect(again.line!.at).toBeGreaterThan(gap.line!.at);
+    expect(again.line!.at).toBeGreaterThan(stopped.line!.at);
     expect(restart.line!.op).not.toBe(start.line!.op);
     // Memory takes what was read after the second start: in the first one.
     expect(settled.line!.at).toBeGreaterThan(restart.line!.at);
@@ -142,6 +158,60 @@ describe("a stop that did not happen", () => {
   });
 });
 
+describe("a holding at a stop", () => {
+  const SM = "module:browser/sessionManager";
+  test("a held check holds on the value the code reported, and only on it", () => {
+    const [b] = bindTo(
+      reloadStory([
+        {
+          say: "It listens.",
+          pin: { step: "crossTab.listen" },
+          checks: [
+            {
+              say: "Listening.",
+              held: { part: SM, id: "listener", value: "listening" },
+            },
+            {
+              say: "Not listening.",
+              held: { part: SM, id: "listener", value: "not listening" },
+            },
+            {
+              say: "Memory is loading.",
+              held: { part: SM, id: "session", value: "loading" },
+            },
+          ],
+        },
+      ]),
+      events,
+    ).stops;
+    // Memory reports loading only after the listener is attached.
+    expect(b.checks.map((c) => c.status)).toEqual([
+      "holds",
+      "missing",
+      "missing",
+    ]);
+  });
+
+  test("without what the parts hold, a held check is not taken as holding", () => {
+    const [b] = bindStory(
+      reloadStory([
+        {
+          say: "It listens.",
+          pin: { step: "crossTab.listen" },
+          checks: [
+            {
+              say: "Listening.",
+              held: { part: SM, id: "listener", value: "listening" },
+            },
+          ],
+        },
+      ]),
+      sections,
+    ).stops;
+    expect(b.checks[0].status).toBe("missing");
+  });
+});
+
 describe("while the press is being recorded", () => {
   const scenario = events
     .map((e, i) => ({ e, i }))
@@ -149,7 +219,7 @@ describe("while the press is being recorded", () => {
   const [start, end] = scenario.map((x) => x.i);
 
   test("before the press, the story waits for it", () => {
-    const bound = bindStory(story, sectionsOf(events.slice(0, start)));
+    const bound = bindTo(story, events.slice(0, start));
     expect(bound.section).toBeNull();
     expect(
       bound.stops.every((b) => b.status === "waiting" || b.status === "note"),
@@ -167,9 +237,9 @@ describe("while the press is being recorded", () => {
           .slice(start, i)
           .some((x) => x.kind === "step" && x.step === "dispose"),
     );
-    const bound = bindStory(story, sectionsOf(events.slice(0, cut)));
+    const bound = bindTo(story, events.slice(0, cut));
     expect(bound.section?.closed).toBe(false);
-    expect(bound.stops.slice(0, 4).every(stopHolds)).toBe(true);
+    expect(bound.stops.slice(0, 5).every(stopHolds)).toBe(true);
     expect(bound.stops.slice(5, 8).map((b) => b.status)).toEqual([
       "waiting",
       "waiting",
@@ -178,8 +248,7 @@ describe("while the press is being recorded", () => {
   });
 
   test("that nothing was read is known only when the press is over", () => {
-    const upTo = (n: number) =>
-      bindStory(story, sectionsOf(events.slice(0, n))).stops[6];
+    const upTo = (n: number) => bindTo(story, events.slice(0, n)).stops[6];
     const open = upTo(end);
     expect(open.status).toBe("holds");
     expect(open.checks.map((c) => c.status)).toEqual([
@@ -191,7 +260,7 @@ describe("while the press is being recorded", () => {
   });
 
   test("a press from before the story started is not used", () => {
-    const bound = bindStory(story, sections, { skip: 1 });
+    const bound = bindTo(story, events, { skip: 1 });
     expect(bound.section).toBeNull();
   });
 });
@@ -212,4 +281,40 @@ test("a story with no words, no stops or nothing to match is refused", () => {
       "a",
     ),
   ).toThrow(/no pin/);
+  const pinned = { say: "x", pin: { step: "init" } };
+  expect(() =>
+    readStory(
+      {
+        ...ok,
+        stops: [
+          {
+            ...pinned,
+            checks: [
+              {
+                say: "y",
+                has: { step: "init" },
+                held: { part: "p", id: "h", value: "v" },
+              },
+            ],
+          },
+        ],
+      },
+      "a",
+    ),
+  ).toThrow(/one of has, not or held/);
+  expect(() =>
+    readStory(
+      {
+        ...ok,
+        stops: [{ ...pinned, checks: [{ say: "y", held: { part: "p" } }] }],
+      },
+      "a",
+    ),
+  ).toThrow(/a part, an id and a value/);
+  expect(() =>
+    readStory(
+      { ...ok, stops: [{ ...pinned, holdings: [{ part: "p" }] }] },
+      "a",
+    ),
+  ).toThrow(/a part and an id/);
 });

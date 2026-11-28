@@ -4,8 +4,9 @@
  * A story is an ordered list of stops. Each stop has words a person wrote
  * (`say`) and, unless it is a note, a pin: a matcher for a line of the
  * play-by-play (`playByPlay.ts`), or a span between two such lines. It may
- * name a thing to look at, and checks: a line that must be in the stop's
- * operation, or one that must not be.
+ * name a thing to look at, what a part holds to watch (`model/holdings.ts`),
+ * and checks: a line that must be in the stop's operation, or one that must
+ * not be, or what a holding's value is at the stop.
  *
  * The words never stand in for the code. A stop is bound to the lines of a
  * run: its pin and its checks either hold, or did not happen in this run, or
@@ -46,20 +47,35 @@ export interface Look {
   inside?: string;
 }
 
-/** A line that must, or must not, be in the operation of the stop's line. */
+/** A holding of a part (`model/holdings.ts`), by the part and its id. */
+export interface HeldRef {
+  part: string;
+  id: string;
+}
+
+/**
+ * A line that must, or must not, be in the operation of the stop's line; or
+ * the value a holding has at the stop (its words, `text`).
+ */
 export interface Check {
   /** What the check says, in plain words. */
   say: string;
   has?: Match;
   not?: Match;
+  held?: HeldRef & { value: string };
 }
 
 export interface StoryStop {
   say: string;
   pin?: Pin;
   look?: Look;
+  /** Holdings to watch at this stop: the caption shows each before → after. */
+  holdings?: HeldRef[];
   checks?: Check[];
 }
+
+/** A holding's words at a moment of shown time, or null when the part holds none. */
+export type HeldText = (part: string, id: string, t: number) => string | null;
 
 export interface Story {
   id: string;
@@ -171,7 +187,7 @@ export function pressSection(
 export function bindStory(
   story: Story,
   sections: PlaySection[],
-  opts: { skip?: number; complete?: boolean } = {},
+  opts: { skip?: number; complete?: boolean; held?: HeldText } = {},
 ): BoundStory {
   const section = story.press ? pressSection(story, sections, opts.skip) : null;
   const lines = inOrder(
@@ -212,7 +228,7 @@ export function bindStory(
       to = last.line;
     }
     const checks = (stop.checks ?? []).map((check) =>
-      checkOf(check, first.line, lines, complete),
+      checkOf(check, first.line, lines, complete, opts.held),
     );
     return { stop, status: "holds", line: first.line, to, checks };
   });
@@ -225,7 +241,14 @@ function checkOf(
   line: PlayLine,
   lines: PlayLine[],
   complete: boolean,
+  held?: HeldText,
 ): BoundCheck {
+  if (check.held) {
+    // At the moment the stop shows: just after its line plays.
+    const text = held?.(check.held.part, check.held.id, line.at + 0.02);
+    if (text === check.held.value) return { check, status: "holds" };
+    return { check, status: complete ? "missing" : "waiting" };
+  }
   const op = line.op;
   const of = op ? lines.filter((l) => l.op === op) : [line];
   if (check.has) {
@@ -281,9 +304,22 @@ export function readStory(json: unknown, name: string): Story {
         : [stop.pin];
     for (const c of stop.checks ?? []) {
       if (!stop.pin) fail(`stop ${i + 1} checks with no pin`);
-      if (!c.has === !c.not) fail(`a check of stop ${i + 1} needs has or not`);
+      if ([c.has, c.not, c.held].filter(Boolean).length !== 1)
+        fail(`a check of stop ${i + 1} needs one of has, not or held`);
+      if (c.held) {
+        if (
+          typeof c.held.part !== "string" ||
+          typeof c.held.id !== "string" ||
+          typeof c.held.value !== "string"
+        )
+          fail(`a held check of stop ${i + 1} needs a part, an id and a value`);
+        continue;
+      }
       ms.push((c.has ?? c.not)!);
     }
+    for (const h of stop.holdings ?? [])
+      if (typeof h?.part !== "string" || typeof h.id !== "string")
+        fail(`a holding of stop ${i + 1} needs a part and an id`);
     for (const m of ms)
       if (m.op === undefined && m.step === undefined && m.who === undefined)
         fail(`stop ${i + 1} matches with nothing to match`);

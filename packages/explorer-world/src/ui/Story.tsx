@@ -27,6 +27,8 @@ import {
   type Story as StoryOf,
 } from "../model/story.ts";
 import { discRadius } from "../scene/Inside.tsx";
+import { heldAt } from "../insides.ts";
+import { NOT_KNOWN } from "../model/holdings.ts";
 import { project, usePlayback, world } from "../store.ts";
 
 interface StoryState {
@@ -140,6 +142,45 @@ let holdAt: number | null = null;
 
 const MARK: Record<Holds, string> = { holds: "✓", missing: "!", waiting: "…" };
 
+/** A holding's words at a moment (`model/holdings.ts`). */
+const heldText = (part: string, id: string, t: number) =>
+  heldAt(part, id, t)?.text ?? null;
+
+/**
+ * The holdings a stop watches, each before → after: its words at the stop
+ * before (just before this stop's line, for the first), and at this stop.
+ */
+function HeldAtStop({ bound, i }: { bound: BoundStop[]; i: number }) {
+  const b = bound[i];
+  const t = stopTime(b);
+  if (t === null || !b.stop.holdings?.length) return null;
+  let from: number | null = null;
+  for (let j = i - 1; j >= 0 && from === null; j--) from = stopTime(bound[j]);
+  const was = from ?? b.line!.at - 1e-3;
+  return (
+    <ul className="held">
+      {b.stop.holdings.map((r) => {
+        const now = heldAt(r.part, r.id, t);
+        if (!now) return null;
+        const before = heldAt(r.part, r.id, was)?.text ?? NOT_KNOWN;
+        return (
+          <li key={`${r.part}#${r.id}`}>
+            <span className="name">{now.name}:</span>{" "}
+            {before !== now.text ? (
+              <>
+                <span className="was">{before}</span> →{" "}
+                <span className="now">{now.text}</span>
+              </>
+            ) : (
+              <span className="same">{now.text}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function Story() {
   const { menu, story, at, skip, pending, camera, staged, elsewhere } =
     useStory();
@@ -148,7 +189,7 @@ export function Story() {
   const controls = useControls();
   const sections = playByPlayOf(world);
   const bound = useMemo(
-    () => (story ? bindStory(story, sections, { skip }) : null),
+    () => (story ? bindStory(story, sections, { skip, held: heldText }) : null),
     [story, sections, skip],
   );
   const [pressed, setPressed] = useState(false);
@@ -189,7 +230,10 @@ export function Story() {
         holdAt = null;
         const st = useStory.getState();
         const b = st.story
-          ? bindStory(st.story, playByPlayOf(world), { skip: st.skip })
+          ? bindStory(st.story, playByPlayOf(world), {
+              skip: st.skip,
+              held: heldText,
+            })
           : null;
         const next = b?.stops.findIndex(
           (x, k) => k > st.at && stopTime(x) === until,
@@ -369,6 +413,7 @@ export function Story() {
               {b.to && <> to {lineSaid(b.to)}</>}
             </p>
           )}
+          {b.status === "holds" && <HeldAtStop bound={bound.stops} i={at} />}
           {b.stop.look?.inside && b.status !== "missing" && (
             <p className="inside">
               Inside: <code>{b.stop.look.inside}</code>
