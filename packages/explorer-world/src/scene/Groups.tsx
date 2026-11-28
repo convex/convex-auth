@@ -386,7 +386,12 @@ function MemberName({
     g.position.set((dx / len) * out, 0.25 - h, (dz / len) * out);
   });
   if (!p) return null;
-  const h = HEIGHT[p.shape] * (p.radius / FOOTPRINT[p.shape]) + 0.3;
+  // Over the top of its shape by half its largest height on the window:
+  // the name is centred on this point, and its lower half stays clear.
+  const h =
+    HEIGHT[p.shape] * (p.radius / FOOTPRINT[p.shape]) +
+    0.3 +
+    (below ? 0 : 0.6 * size * MEMBER_GROW.max);
   const [x, y, z] = p.position;
   return (
     <group position={[x, y + h, z]}>
