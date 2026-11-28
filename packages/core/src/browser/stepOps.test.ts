@@ -107,30 +107,40 @@ describe("operations of client steps", () => {
       ["crossTab.listen", 1, "init", undefined],
       ["init", 1, "init", undefined],
       ["state", 1, "init", undefined],
+      [`storage.read.asked ${JWT_KEY}`, 1, "init", undefined],
       [`storage.read ${JWT_KEY}`, 1, "init", undefined],
+      [`storage.read.asked ${REFRESH_KEY}`, 1, "init", undefined],
       [`storage.read ${REFRESH_KEY}`, 1, "init", undefined],
       ["state", 1, "init", undefined],
       ["signIn.call", 2, "signIn", undefined],
       ["signIn.return", 2, "signIn", undefined],
       ["session.set", 2, "signIn", undefined],
       [`storage.write ${JWT_KEY}`, 2, "signIn", undefined],
+      [`storage.write.done ${JWT_KEY}`, 2, "signIn", undefined],
       [`storage.write ${REFRESH_KEY}`, 2, "signIn", undefined],
+      [`storage.write.done ${REFRESH_KEY}`, 2, "signIn", undefined],
       ["state", 2, "signIn", undefined],
       ["token.fetch", 3, "tokenFetch", undefined],
       ["lock.request", 3, "tokenFetch", undefined],
       ["lock.acquired", 3, "tokenFetch", undefined],
       ["refresh.start", 3, "tokenFetch", undefined],
+      [`storage.read.asked ${REFRESH_KEY}`, 3, "tokenFetch", undefined],
       [`storage.read ${REFRESH_KEY}`, 3, "tokenFetch", undefined],
       [`storage.write ${JWT_KEY}`, 3, "tokenFetch", undefined],
+      [`storage.write.done ${JWT_KEY}`, 3, "tokenFetch", undefined],
       [`storage.write ${REFRESH_KEY}`, 3, "tokenFetch", undefined],
+      [`storage.write.done ${REFRESH_KEY}`, 3, "tokenFetch", undefined],
       ["state", 3, "tokenFetch", undefined],
       ["refresh.end", 3, "tokenFetch", undefined],
       ["lock.released", 3, "tokenFetch", undefined],
       ["signOut.start", 4, "signOut", undefined],
+      [`storage.read.asked ${REFRESH_KEY}`, 4, "signOut", undefined],
       [`storage.read ${REFRESH_KEY}`, 4, "signOut", undefined],
       ["signOut.revoke", 4, "signOut", undefined],
       [`storage.remove ${JWT_KEY}`, 4, "signOut", undefined],
+      [`storage.remove.done ${JWT_KEY}`, 4, "signOut", undefined],
       [`storage.remove ${REFRESH_KEY}`, 4, "signOut", undefined],
+      [`storage.remove.done ${REFRESH_KEY}`, 4, "signOut", undefined],
       ["state", 4, "signOut", undefined],
       ["signOut.end", 4, "signOut", undefined],
     ]);
@@ -179,7 +189,7 @@ describe("operations of client steps", () => {
     for (const op of [refreshOp, signInOp]) {
       expect(
         chain()
-          .filter(([step, o]) => o === op && step.startsWith("storage.write"))
+          .filter(([step, o]) => o === op && step.startsWith("storage.write "))
           .map(([step]) => step),
       ).toEqual([`storage.write ${JWT_KEY}`, `storage.write ${REFRESH_KEY}`]);
       expect(
@@ -223,7 +233,9 @@ describe("operations of client steps", () => {
         "signIn.return",
         "session.set",
         `storage.write ${JWT_KEY}`,
+        `storage.write.done ${JWT_KEY}`,
         `storage.write ${REFRESH_KEY}`,
+        `storage.write.done ${REFRESH_KEY}`,
       ]);
     }
     // Only the first notification after both writes sees a change, and it
@@ -247,7 +259,9 @@ describe("operations of client steps", () => {
     expect(chain()).toEqual([
       ["session.set", 3, "setSession", undefined],
       [`storage.write ${JWT_KEY}`, 3, "setSession", undefined],
+      [`storage.write.done ${JWT_KEY}`, 3, "setSession", undefined],
       [`storage.write ${REFRESH_KEY}`, 3, "setSession", undefined],
+      [`storage.write.done ${REFRESH_KEY}`, 3, "setSession", undefined],
       ["state", 3, "setSession", undefined],
     ]);
   });
@@ -346,9 +360,17 @@ describe("operations of client steps", () => {
       ["init", 1, "init", undefined],
       ["state", 1, "init", undefined],
       ["ambientSignIn.init", 1, "init", undefined],
+      [
+        "storage.read.asked __convexAuthProvider_test_flow",
+        1,
+        "init",
+        undefined,
+      ],
       ["storage.read __convexAuthProvider_test_flow", 1, "init", undefined],
       ["signIn.pending.start", 2, "signInPending", 1],
+      [`storage.read.asked ${JWT_KEY}`, 1, "init", undefined],
       [`storage.read ${JWT_KEY}`, 1, "init", undefined],
+      [`storage.read.asked ${REFRESH_KEY}`, 1, "init", undefined],
       [`storage.read ${REFRESH_KEY}`, 1, "init", undefined],
       ["signIn.pending.end", 2, "signInPending", 1],
       ["state", 1, "init", undefined],

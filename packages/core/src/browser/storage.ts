@@ -12,8 +12,9 @@
  */
 import {
   clientStepReportsEnabled,
+  nextStorageCall,
   reportClientStep,
-  tokensDetail,
+  tokensLabel,
   type ClientOp,
 } from "./steps.ts";
 
@@ -67,35 +68,36 @@ function isTokenKey(key: string): boolean {
 }
 
 /**
- * Report a read, with whether it found a value, once the value is known. The
- * value itself is never reported.
+ * Run a storage call and hand its answer to `answered` once it is known: at
+ * once for storage that answers synchronously, when the promise settles for
+ * storage that answers later. `failed` is true when the call threw or
+ * rejected. Returns what the call returned, unchanged.
  *
  * The reports of this module name a key as the logical key and the namespace
  * of a {@link NamespacedStorage}, whose stored key is `<key>_<namespace>`.
  * Together the stored key mixes digits and both cases, and a tool that scrubs
  * random-looking text from the reports would take it for a token.
  */
-function reportRead(
-  where: { key: string; namespace: string },
-  value: ReturnType<TokenStorage["getItem"]>,
-  op: ClientOp | null,
-): void {
-  const report = (found: string | undefined | null) =>
-    reportClientStep(
-      STEPS,
-      "storage.read",
-      {
-        ...where,
-        found: found !== null && found !== undefined,
-        ...(isTokenKey(where.key) ? tokensDetail(found) : {}),
-      },
-      op,
-    );
-  if (value instanceof Promise) {
-    value.then(report, () => {});
-  } else {
-    report(value);
+function whenAnswered<Result>(
+  run: () => Result,
+  answered: (value: Awaited<Result> | undefined, failed: boolean) => void,
+): Result {
+  let result: Result;
+  try {
+    result = run();
+  } catch (error) {
+    answered(undefined, true);
+    throw error;
   }
+  if (result instanceof Promise) {
+    result.then(
+      (value: Awaited<Result>) => answered(value, false),
+      () => answered(undefined, true),
+    );
+  } else {
+    answered(result as Awaited<Result>, false);
+  }
+  return result;
 }
 
 /** Exposed for tests; the warning is otherwise once per process. */
@@ -174,37 +176,84 @@ export class NamespacedStorage {
   }
 
   // `op` is the operation of the step reports (see `steps.ts`); the client
-  // passes it, and other callers leave it out.
+  // passes it, and other callers leave it out. A call that answers later is
+  // reported then, under the `op` handed here, which is why it is passed
+  // rather than taken from the call.
   get(key: string, op: ClientOp | null = null) {
-    const value = this.storage.getItem(this.key(key));
-    if (clientStepReportsEnabled()) {
-      // A read that resolves later is reported then, under the `op` handed
-      // here, which is why it is passed rather than taken from the call.
-      reportRead({ key, namespace: this.namespace }, value, op);
+    const run = () => this.storage.getItem(this.key(key));
+    if (!clientStepReportsEnabled()) {
+      return run();
     }
-    return value;
+    const namespace = this.namespace;
+    const call = nextStorageCall();
+    reportClientStep(STEPS, "storage.read.asked", { key, namespace, call }, op);
+    return whenAnswered(run, (value, failed) => {
+      if (failed) {
+        reportClientStep(
+          STEPS,
+          "storage.read",
+          { key, namespace, call, failed: true },
+          op,
+        );
+        return;
+      }
+      reportClientStep(
+        STEPS,
+        "storage.read",
+        {
+          key,
+          namespace,
+          call,
+          found: value !== null && value !== undefined,
+          ...(isTokenKey(key) ? { tokens: tokensLabel(value) } : {}),
+        },
+        op,
+      );
+    });
   }
   set(key: string, value: string, op: ClientOp | null = null) {
+    const run = () => this.storage.setItem(this.key(key), value);
+    if (!clientStepReportsEnabled()) {
+      return run();
+    }
+    const namespace = this.namespace;
+    const call = nextStorageCall();
     reportClientStep(
       STEPS,
       "storage.write",
       {
         key,
-        namespace: this.namespace,
-        ...(isTokenKey(key) ? tokensDetail(value) : {}),
+        namespace,
+        call,
+        ...(isTokenKey(key) ? { tokens: tokensLabel(value) } : {}),
       },
       op,
     );
-    return this.storage.setItem(this.key(key), value);
+    return whenAnswered(run, (_, failed) =>
+      reportClientStep(
+        STEPS,
+        "storage.write.done",
+        { key, namespace, call, ...(failed ? { failed: true } : {}) },
+        op,
+      ),
+    );
   }
   remove(key: string, op: ClientOp | null = null) {
-    reportClientStep(
-      STEPS,
-      "storage.remove",
-      { key, namespace: this.namespace },
-      op,
+    const run = () => this.storage.removeItem(this.key(key));
+    if (!clientStepReportsEnabled()) {
+      return run();
+    }
+    const namespace = this.namespace;
+    const call = nextStorageCall();
+    reportClientStep(STEPS, "storage.remove", { key, namespace, call }, op);
+    return whenAnswered(run, (_, failed) =>
+      reportClientStep(
+        STEPS,
+        "storage.remove.done",
+        { key, namespace, call, ...(failed ? { failed: true } : {}) },
+        op,
+      ),
     );
-    return this.storage.removeItem(this.key(key));
   }
 
   /**

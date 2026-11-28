@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { STEP_REPORT_PREFIX } from "../lib/steps.ts";
 import type { RefreshResult, TokenBundle } from "../lib/types.ts";
 import { AuthClient } from "./sessionManager.ts";
-import { InMemoryStorage } from "./storage.ts";
+import { InMemoryStorage, type TokenStorage } from "./storage.ts";
 import { reportedSignInCall } from "../react/signInSteps.ts";
 import { CLIENT_STEP_REPORTS_GLOBAL, resetClientOpsForTests } from "./steps.ts";
 
@@ -48,7 +48,9 @@ function steps(): string[] {
  * Sign in as the `usernamePassword` hook does, refresh as the Convex client
  * does when the token expires, and sign out.
  */
-async function signInRefreshSignOut() {
+async function signInRefreshSignOut(
+  storage: TokenStorage = new InMemoryStorage(),
+) {
   const refreshSession = vi.fn(async (): Promise<RefreshResult> => ({
     kind: "rotated",
     tokens: tokens(ACCESS_2, REFRESH_2),
@@ -57,7 +59,7 @@ async function signInRefreshSignOut() {
   const client = new AuthClient({
     mode: "spa",
     authApi: { refreshSession, signOut },
-    storage: new InMemoryStorage(),
+    storage,
     storageNamespace: NAMESPACE,
   });
   await client.init();
@@ -83,6 +85,18 @@ async function signInRefreshSignOut() {
   expect(refreshSession).toHaveBeenCalledWith(REFRESH_1);
   expect(signOut).toHaveBeenCalledWith(REFRESH_2);
   return { ...marks, refreshed };
+}
+
+/** An {@link InMemoryStorage} whose every call answers on a later tick. */
+function slowStorage(): TokenStorage {
+  const store = new InMemoryStorage();
+  const later = <T>(value: T) =>
+    new Promise<T>((resolve) => setTimeout(() => resolve(value), 0));
+  return {
+    getItem: (key) => later(store.getItem(key)),
+    setItem: (key, value) => later(store.setItem(key, value)),
+    removeItem: (key) => later(store.removeItem(key)),
+  };
 }
 
 beforeEach(() => {
@@ -130,7 +144,9 @@ describe("client step reports", () => {
       "crossTab.listen",
       "init",
       "state",
+      "storage.read.asked",
       "storage.read",
+      "storage.read.asked",
       "storage.read",
       "state",
       // The sign-in.
@@ -138,7 +154,9 @@ describe("client step reports", () => {
       "signIn.return",
       "session.set",
       "storage.write",
+      "storage.write.done",
       "storage.write",
+      "storage.write.done",
       "state",
     ]);
     expect(bySlice(signedIn, refreshed)).toEqual([
@@ -147,19 +165,25 @@ describe("client step reports", () => {
       "lock.request",
       "lock.acquired",
       "refresh.start",
+      "storage.read.asked",
       "storage.read",
       "storage.write",
+      "storage.write.done",
       "storage.write",
+      "storage.write.done",
       "state",
       "refresh.end",
       "lock.released",
     ]);
     expect(bySlice(refreshed)).toEqual([
       "signOut.start",
+      "storage.read.asked",
       "storage.read",
       "signOut.revoke",
       "storage.remove",
+      "storage.remove.done",
       "storage.remove",
+      "storage.remove.done",
       "state",
       "signOut.end",
     ]);
@@ -221,9 +245,12 @@ describe("client step reports", () => {
     }
   });
 
-  test("hold no password, username, or token", async () => {
+  test.each([
+    ["storage that answers at once", () => new InMemoryStorage()],
+    ["storage that answers later", slowStorage],
+  ])("hold no password, username, or token, with %s", async (_, storage) => {
     (globalThis as Record<string, unknown>)[CLIENT_STEP_REPORTS_GLOBAL] = true;
-    await signInRefreshSignOut();
+    await signInRefreshSignOut(storage());
     expect(consoleLines.length).toBeGreaterThan(20);
     const text = consoleLines.join("\n");
     for (const secret of SECRETS) {
@@ -244,6 +271,14 @@ describe("client step reports", () => {
             (label as number) > 0 &&
             (label as number) < 100),
       ).toBe(true);
+    }
+    // A storage call's number is a small counter too.
+    const calls = reports()
+      .filter((r) => "call" in r)
+      .map((r) => r.call);
+    expect(calls.length).toBeGreaterThan(10);
+    for (const call of calls) {
+      expect(Number.isInteger(call) && (call as number) < 100).toBe(true);
     }
   });
 

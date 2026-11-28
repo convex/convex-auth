@@ -87,7 +87,10 @@ describe("provider step reports", () => {
     await waitFor(() => expect(client.getSnapshot().isLoading).toBe(false));
 
     const rows = chain().filter(
-      ([step]) => !["storage.read", "state"].includes(step as string),
+      ([step]) =>
+        !["storage.read.asked", "storage.read", "state"].includes(
+          step as string,
+        ),
     );
     expect(rows).toEqual([
       ["provider.mount", REACT, 1, "providerMount", undefined],

@@ -74,6 +74,25 @@
  * tokens are in the page's memory or storage already. The tokens of other
  * storage keys, such as an ambient sign-in's, get no label.
  *
+ * ## Storage calls
+ *
+ * A storage call is reported twice: when the client asks storage, and when
+ * storage answers. With storage that answers later, as on React Native, a
+ * tool sees the calls that are out. The two reports of one call carry the
+ * same `call`, a number from a counter of the page, and the same operation.
+ *
+ * - A read: `storage.read.asked` with `key`, then `storage.read` with `found`
+ *   and, for the token keys, the `tokens` it returned.
+ * - A write: `storage.write` with, for the token keys, the `tokens` it
+ *   writes, then `storage.write.done`.
+ * - A removal: `storage.remove`, then `storage.remove.done`.
+ *
+ * The answer of a call that throws or rejects has `failed: true`, and no
+ * `found` or `tokens`. Storage that answers at once, such as
+ * `localStorage`, gives both reports in the same tick, the asked one first.
+ * (`storage.read` and `storage.write` are the names the reports had when a
+ * read was reported only when answered and a write only when asked.)
+ *
  * The reports are console lines, so while the switch is on, a monitoring tool
  * on the page that records the console carries them off-site.
  *
@@ -146,6 +165,17 @@ const opsByObject = new WeakMap<object, ClientOp>();
 export const MAX_LABELLED_TOKENS = 32;
 
 let lastTokensLabel = 0;
+
+let lastStorageCall = 0;
+
+/**
+ * The number of a new storage call, for the `call` field that matches its
+ * asked and answered reports (see the module comment). A counter of the page.
+ */
+export function nextStorageCall(): number {
+  lastStorageCall += 1;
+  return lastStorageCall;
+}
 
 /** Label by token value, oldest first; made on the first label. */
 let tokensLabels: Map<string, number> | null = null;
@@ -320,4 +350,5 @@ export function resetClientOpsForTests(): void {
   currentOp = null;
   lastTokensLabel = 0;
   tokensLabels = null;
+  lastStorageCall = 0;
 }

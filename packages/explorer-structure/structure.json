@@ -7346,7 +7346,7 @@
         },
         {
           "name": "status",
-          "type": "\"waiting\" | \"queued\" | \"cancelled\" | \"sent\" | \"delivered\" | \"delivery_delayed\" | \"bounced\" | \"failed\"",
+          "type": "\"failed\" | \"waiting\" | \"queued\" | \"cancelled\" | \"sent\" | \"delivered\" | \"delivery_delayed\" | \"bounced\"",
           "optional": false
         },
         { "name": "complained", "type": "boolean", "optional": false },
@@ -20426,7 +20426,7 @@
       "kind": "call",
       "location": {
         "file": "packages/core/src/browser/storage.ts",
-        "line": 179
+        "line": 183
       },
       "code": "this.storage.getItem(this.key(key))",
       "reason": "The callee is a member of a type that has no single implementation the analysis can find",
@@ -20460,7 +20460,7 @@
       "kind": "call",
       "location": {
         "file": "packages/core/src/browser/storage.ts",
-        "line": 198
+        "line": 215
       },
       "code": "this.storage.setItem(this.key(key), value)",
       "reason": "The callee is a member of a type that has no single implementation the analysis can find",
@@ -20494,7 +20494,7 @@
       "kind": "call",
       "location": {
         "file": "packages/core/src/browser/storage.ts",
-        "line": 207
+        "line": 242
       },
       "code": "this.storage.removeItem(this.key(key))",
       "reason": "The callee is a member of a type that has no single implementation the analysis can find",
@@ -21417,113 +21417,120 @@
         {
           "name": "CLIENT_STEP_REPORTS_GLOBAL",
           "kind": "const",
-          "line": 94,
+          "line": 113,
           "summary": "The global of the page that turns the client step reports on."
         },
         {
           "name": "ClientStepPart",
           "kind": "type",
-          "line": 99,
+          "line": 118,
           "summary": "The modules that report steps, by their id in `packages/explorer-structure`."
         },
         {
           "name": "ClientOpKind",
           "kind": "type",
-          "line": 109,
+          "line": 128,
           "summary": "The kinds of the operations that client steps belong to."
         },
         {
           "name": "ClientOp",
           "kind": "interface",
-          "line": 127,
+          "line": 146,
           "summary": "An operation of the client (see the module comment)."
         },
         {
           "name": "MAX_LABELLED_TOKENS",
           "kind": "const",
-          "line": 146,
+          "line": 165,
           "summary": "How many token values the label map holds at most (see the module comment)."
+        },
+        {
+          "name": "nextStorageCall",
+          "kind": "function",
+          "line": 175,
+          "summary": "The number of a new storage call, for the `call` field that matches its asked and answered reports (see the module comment)."
         },
         {
           "name": "tokensLabel",
           "kind": "function",
-          "line": 173,
+          "line": 203,
           "summary": "The label of `value`, a token or none, for the `tokens` field of a report (see the module comment), or null when the reports are off: nothing is labelled then, and the report is not written."
         },
         {
           "name": "tokensDetail",
           "kind": "function",
-          "line": 186,
+          "line": 216,
           "summary": "The `tokens` field for a report about `value`, a token or none (see the module comment), or nothing when the reports are off."
         },
         {
           "name": "pairTokens",
           "kind": "function",
-          "line": 201,
+          "line": 231,
           "summary": "Give an access token and the refresh token handed in with it the same label, when the reports are on."
         },
         {
           "name": "clientStepReportsEnabled",
           "kind": "function",
-          "line": 215,
+          "line": 245,
           "summary": "Whether the page asked for client step reports."
         },
         {
           "name": "startClientOp",
           "kind": "function",
-          "line": 226,
+          "line": 256,
           "summary": "Start an operation, or return `null` when the reports are off."
         },
         {
           "name": "withClientOp",
           "kind": "function",
-          "line": 243,
+          "line": 273,
           "summary": "Run `fn` as part of `op`: the steps that run synchronously inside it, and the operations it starts synchronously, belong to `op` unless they are given another."
         },
         {
           "name": "linkClientOp",
           "kind": "function",
-          "line": 264,
+          "line": 294,
           "summary": "Record that `object` came out of `op`, so that the code later handed the same object can continue `op` (see linkedClientOp)."
         },
         {
           "name": "linkedClientOp",
           "kind": "function",
-          "line": 271,
+          "line": 301,
           "summary": "The operation that `object` came out of, if one was recorded."
         },
         {
           "name": "reportClientStep",
           "kind": "function",
-          "line": 285,
+          "line": 315,
           "summary": "Write one client step report to the console, if the page asked for them."
         },
         {
           "name": "resetClientOpsForTests",
           "kind": "function",
-          "line": 318,
+          "line": 348,
           "summary": "Exposed for tests: restart the counter of operations."
         }
       ],
       "state": [
-        { "name": "lastOp", "kind": "let", "line": 133 },
+        { "name": "lastOp", "kind": "let", "line": 152 },
         {
           "name": "currentOp",
           "kind": "let",
-          "line": 136,
+          "line": 155,
           "summary": "The operation whose synchronous call is running, set by withClientOp."
         },
         {
           "name": "opsByObject",
           "kind": "collection",
-          "line": 143,
+          "line": 162,
           "summary": "Operations by an object that one of their steps returned, such as the token bundle of a sign-in result, for the code that is later handed that very object (see linkClientOp)."
         },
-        { "name": "lastTokensLabel", "kind": "let", "line": 148 },
+        { "name": "lastTokensLabel", "kind": "let", "line": 167 },
+        { "name": "lastStorageCall", "kind": "let", "line": 169 },
         {
           "name": "tokensLabels",
           "kind": "let",
-          "line": 151,
+          "line": 181,
           "summary": "Label by token value, oldest first; made on the first label."
         }
       ]
@@ -21536,81 +21543,81 @@
         {
           "name": "TokenStorage",
           "kind": "interface",
-          "line": 25,
+          "line": 26,
           "summary": "Read/write/delete string values by key."
         },
         {
           "name": "JWT_STORAGE_KEY",
           "kind": "const",
-          "line": 37,
+          "line": 38,
           "summary": "Storage key for the current access token (a JWT)."
         },
         {
           "name": "REFRESH_TOKEN_STORAGE_KEY",
           "kind": "const",
-          "line": 39,
+          "line": 40,
           "summary": "Storage key for the current (rotating) refresh token."
         },
         {
           "name": "InMemoryStorage",
           "kind": "class",
-          "line": 46,
+          "line": 47,
           "summary": "An in-memory TokenStorage, used as a fallback when no persistent storage is available (SSR, or a non-browser runtime).",
           "members": [
-            { "name": "getItem", "kind": "method", "line": 48 },
-            { "name": "setItem", "kind": "method", "line": 51 },
-            { "name": "removeItem", "kind": "method", "line": 54 }
+            { "name": "getItem", "kind": "method", "line": 49 },
+            { "name": "setItem", "kind": "method", "line": 52 },
+            { "name": "removeItem", "kind": "method", "line": 55 }
           ]
         },
         {
           "name": "resetInMemoryFallbackWarning",
           "kind": "function",
-          "line": 102,
+          "line": 104,
           "summary": "Exposed for tests; the warning is otherwise once per process."
         },
         {
           "name": "defaultStorage",
           "kind": "function",
-          "line": 111,
+          "line": 113,
           "summary": "The default storage: the browser's `localStorage` when available, otherwise an InMemoryStorage."
         },
         {
           "name": "SignInStorage",
           "kind": "type",
-          "line": 139,
+          "line": 141,
           "summary": "A read/write view over a NamespacedStorage for one ambient sign-in, with every key prefixed by that sign-in's id."
         },
         {
           "name": "NamespacedStorage",
           "kind": "class",
-          "line": 158,
+          "line": 160,
           "summary": "A view over a TokenStorage that suffixes every key with a sanitized namespace.",
           "members": [
             {
               "name": "storage",
               "kind": "field",
-              "line": 161,
+              "line": 163,
               "summary": "The wrapped storage."
             },
             {
               "name": "namespace",
               "kind": "field",
-              "line": 163,
+              "line": 165,
               "summary": "The sanitized namespace that ends each stored key."
             },
             {
               "name": "key",
               "kind": "method",
-              "line": 172,
+              "line": 174,
               "summary": "The fully-qualified (namespaced) key for a logical key."
             },
-            { "name": "get", "kind": "method", "line": 178 },
-            { "name": "set", "kind": "method", "line": 187 },
-            { "name": "remove", "kind": "method", "line": 200 },
+            { "name": "get", "kind": "method", "line": 182 },
+            { "name": "set", "kind": "method", "line": 214 },
+            { "name": "remove", "kind": "method", "line": 241 },
             {
               "name": "forSignIn",
               "kind": "method",
-              "line": 216,
+              "line": 265,
               "summary": "A SignInStorage for the ambient sign-in registered under `id`, mapping `key` to `__convexAuthProvider_<id>_<key>` before the namespace suffix."
             }
           ]
@@ -21620,15 +21627,15 @@
         {
           "name": "store",
           "kind": "field",
-          "line": 47,
+          "line": 48,
           "class": "InMemoryStorage",
           "private": true
         },
-        { "name": "warnedAboutInMemoryFallback", "kind": "let", "line": 59 },
+        { "name": "warnedAboutInMemoryFallback", "kind": "let", "line": 60 },
         {
           "name": "storage",
           "kind": "field",
-          "line": 161,
+          "line": 163,
           "class": "NamespacedStorage",
           "readonly": true,
           "summary": "The wrapped storage."
@@ -21636,7 +21643,7 @@
         {
           "name": "namespace",
           "kind": "field",
-          "line": 163,
+          "line": 165,
           "class": "NamespacedStorage",
           "readonly": true,
           "summary": "The sanitized namespace that ends each stored key."
@@ -24327,46 +24334,96 @@
       "detailKeys": ["isLoading", "isAuthenticated", "tokenChanged", "tokens"]
     },
     {
+      "step": "storage.read.asked",
+      "runsIn": "browser",
+      "location": {
+        "file": "packages/core/src/browser/storage.ts",
+        "line": 189
+      },
+      "part": "module:browser/storage",
+      "export": "NamespacedStorage",
+      "within": ["NamespacedStorage", "get"],
+      "reportsAs": "module:browser/storage",
+      "detailKeys": ["key", "namespace", "call"]
+    },
+    {
       "step": "storage.read",
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/storage.ts",
-        "line": 84
+        "line": 192
       },
       "part": "module:browser/storage",
-      "export": null,
-      "reachedFrom": ["NamespacedStorage"],
-      "within": ["reportRead", "report"],
+      "export": "NamespacedStorage",
+      "within": ["NamespacedStorage", "get"],
       "reportsAs": "module:browser/storage",
-      "detailKeys": ["key", "namespace", "found"],
-      "detailOpen": ["(isTokenKey(where.key) ? tokensDetail(found) : {})"]
+      "detailKeys": ["key", "namespace", "call", "failed"],
+      "detailLiterals": { "failed": true }
+    },
+    {
+      "step": "storage.read",
+      "runsIn": "browser",
+      "location": {
+        "file": "packages/core/src/browser/storage.ts",
+        "line": 200
+      },
+      "part": "module:browser/storage",
+      "export": "NamespacedStorage",
+      "within": ["NamespacedStorage", "get"],
+      "reportsAs": "module:browser/storage",
+      "detailKeys": ["key", "namespace", "call", "found", "tokens"]
     },
     {
       "step": "storage.write",
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/storage.ts",
-        "line": 188
+        "line": 221
       },
       "part": "module:browser/storage",
       "export": "NamespacedStorage",
       "within": ["NamespacedStorage", "set"],
       "reportsAs": "module:browser/storage",
-      "detailKeys": ["key", "namespace"],
-      "detailOpen": ["(isTokenKey(key) ? tokensDetail(value) : {})"]
+      "detailKeys": ["key", "namespace", "call", "tokens"]
+    },
+    {
+      "step": "storage.write.done",
+      "runsIn": "browser",
+      "location": {
+        "file": "packages/core/src/browser/storage.ts",
+        "line": 233
+      },
+      "part": "module:browser/storage",
+      "export": "NamespacedStorage",
+      "within": ["NamespacedStorage", "set"],
+      "reportsAs": "module:browser/storage",
+      "detailKeys": ["key", "namespace", "call", "failed"]
     },
     {
       "step": "storage.remove",
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/storage.ts",
-        "line": 201
+        "line": 248
       },
       "part": "module:browser/storage",
       "export": "NamespacedStorage",
       "within": ["NamespacedStorage", "remove"],
       "reportsAs": "module:browser/storage",
-      "detailKeys": ["key", "namespace"]
+      "detailKeys": ["key", "namespace", "call"]
+    },
+    {
+      "step": "storage.remove.done",
+      "runsIn": "browser",
+      "location": {
+        "file": "packages/core/src/browser/storage.ts",
+        "line": 250
+      },
+      "part": "module:browser/storage",
+      "export": "NamespacedStorage",
+      "within": ["NamespacedStorage", "remove"],
+      "reportsAs": "module:browser/storage",
+      "detailKeys": ["key", "namespace", "call", "failed"]
     },
     {
       "step": "call",

@@ -98,46 +98,37 @@
       { "text": "refreshed: {outcome}" }
     ],
     "retry": "network error, tries again (attempt {attempt})",
+    "storage.read.asked": "asks storage for {key}",
     "storage.read": [
-      { "when": { "found": false }, "text": "reads {key}: empty" },
+      { "when": { "failed": true }, "text": "storage could not answer" },
       {
-        "when": { "key": "__convexAuthJWT", "tokens": null },
-        "text": "reads {key}"
+        "when": { "call": null, "found": false },
+        "text": "reads {key}: empty"
       },
-      {
-        "when": { "key": "__convexAuthJWT" },
-        "text": "reads {key}: tokens {tokens}"
-      },
-      {
-        "when": { "key": "__convexAuthRefreshToken", "tokens": null },
-        "text": "reads {key}"
-      },
-      {
-        "when": { "key": "__convexAuthRefreshToken" },
-        "text": "reads {key}: tokens {tokens}"
-      },
-      { "text": "reads {key}" }
+      { "when": { "call": null, "tokens": null }, "text": "reads {key}" },
+      { "when": { "call": null }, "text": "reads {key}: tokens {tokens}" },
+      { "when": { "found": false }, "text": "storage answers: empty" },
+      { "when": { "tokens": null }, "text": "storage answers: found" },
+      { "text": "storage answers: tokens {tokens}" }
     ],
     "storage.write": [
-      {
-        "when": { "key": "__convexAuthJWT", "tokens": null },
-        "text": "writes {key}"
-      },
-      {
-        "when": { "key": "__convexAuthJWT" },
-        "text": "writes {key}: tokens {tokens}"
-      },
-      {
-        "when": { "key": "__convexAuthRefreshToken", "tokens": null },
-        "text": "writes {key}"
-      },
-      {
-        "when": { "key": "__convexAuthRefreshToken" },
-        "text": "writes {key}: tokens {tokens}"
-      },
-      { "text": "writes {key}" }
+      { "when": { "call": null, "tokens": null }, "text": "writes {key}" },
+      { "when": { "call": null }, "text": "writes {key}: tokens {tokens}" },
+      { "when": { "tokens": null }, "text": "asks storage to keep {key}" },
+      { "text": "asks storage to keep {key}: tokens {tokens}" }
     ],
-    "storage.remove": "removes {key}",
+    "storage.write.done": [
+      { "when": { "failed": true }, "text": "storage could not keep it" },
+      { "text": "storage has kept it" }
+    ],
+    "storage.remove": [
+      { "when": { "call": null }, "text": "removes {key}" },
+      { "text": "asks storage to remove {key}" }
+    ],
+    "storage.remove.done": [
+      { "when": { "failed": true }, "text": "storage could not remove it" },
+      { "text": "storage has removed it" }
+    ],
     "signIn.call": "calls {function}",
     "signIn.return": [
       { "when": { "status": "error" }, "text": "{function} refused" },

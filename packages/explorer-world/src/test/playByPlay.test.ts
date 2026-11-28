@@ -170,7 +170,7 @@ describe("the phrases", () => {
           !phraseText(phrases.steps?.[s.step], s.detailLiterals ?? undefined),
       )
       .map((s) => `${s.step} (${s.location.file}:${s.location.line})`);
-    expect(structure.steps.length).toBe(48);
+    expect(structure.steps.length).toBe(52);
     expect(missing).toEqual([]);
   });
 
@@ -343,5 +343,41 @@ describe("the tokens labels", () => {
         found: true,
       }),
     ).toBe("reads __convexAuthJWT");
+  });
+});
+
+describe("the storage calls", () => {
+  const line = (step: string, detail: Record<string, unknown>) =>
+    stepPhrase(phrases, step, { key: "__convexAuthJWT", ...detail });
+  test("read a call when it is asked and when storage answers", () => {
+    expect(line("storage.read.asked", { call: 1 })).toBe(
+      "asks storage for __convexAuthJWT",
+    );
+    expect(
+      line("storage.read", { call: 1, found: false, tokens: "none" }),
+    ).toBe("storage answers: empty");
+    expect(line("storage.read", { call: 1, found: true, tokens: 1 })).toBe(
+      "storage answers: tokens 1",
+    );
+    expect(line("storage.write", { call: 2, tokens: 1 })).toBe(
+      "asks storage to keep __convexAuthJWT: tokens 1",
+    );
+    expect(line("storage.write.done", { call: 2 })).toBe("storage has kept it");
+    expect(line("storage.remove", { call: 3 })).toBe(
+      "asks storage to remove __convexAuthJWT",
+    );
+    expect(line("storage.remove.done", { call: 3 })).toBe(
+      "storage has removed it",
+    );
+  });
+
+  test("keep the old text for a recording made before the calls had numbers", () => {
+    expect(line("storage.read", { found: false })).toBe(
+      "reads __convexAuthJWT: empty",
+    );
+    expect(line("storage.write", { tokens: 1 })).toBe(
+      "writes __convexAuthJWT: tokens 1",
+    );
+    expect(line("storage.remove", {})).toBe("removes __convexAuthJWT");
   });
 });
