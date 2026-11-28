@@ -90,7 +90,9 @@ export type Selection =
   | { type: "movement"; id: string }
   | { type: "run"; id: string }
   | { type: "op"; id: string }
-  | { type: "cargo"; holder: string; table: string; row: string };
+  | { type: "cargo"; holder: string; table: string; row: string }
+  /** What a part holds (`model/holdings.ts`), drawn on its opened disc. */
+  | { type: "holding"; part: string; id: string };
 
 /**
  * Where the camera can be asked to fly: the overview, Home, a selection, or
@@ -202,6 +204,7 @@ export const framedPart = (s: {
  */
 function partsOfSelection(sel: Selection): string[] {
   if (sel.type === "part") return [sel.id];
+  if (sel.type === "holding") return [sel.part];
   if (sel.type !== "op" && sel.type !== "run") return [];
   const key = JSON.stringify(sel);
   return allLines(playByPlayOf(world))

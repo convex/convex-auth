@@ -7,6 +7,7 @@ import { linkLook, nounOf } from "../presentation.ts";
 import { colorOf, nounOfPart, partOf, placementOf } from "../scene/look.ts";
 import { DELETED_COLOR, TONE_COLORS } from "../scene/palette.ts";
 import { currentState, usePlayback, world, type Selection } from "../store.ts";
+import { heldAt } from "../insides.ts";
 
 const labelOf = (id: string) => partOf(id)?.label ?? id;
 const chapterOf = (run: string) =>
@@ -381,6 +382,24 @@ function body(
           </>
         ) : (
           <p className="dim">This row does not exist at this moment.</p>
+        ),
+      };
+    }
+    case "holding": {
+      const h = heldAt(s.part, s.id, state.time);
+      return {
+        kind: "held by " + labelOf(s.part),
+        title: h?.name ?? s.id,
+        content: (
+          <>
+            <p>{h?.text}</p>
+            {h?.note && <p className="dim">{h.note}</p>}
+            {h?.place && (
+              <p className="dim">
+                In the source: <span className="mono">{h.place}</span>
+              </p>
+            )}
+          </>
         ),
       };
     }

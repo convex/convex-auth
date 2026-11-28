@@ -14,8 +14,8 @@ import { currentState, usePlayback, world, type Selection } from "../store.ts";
 import { frameHome, type Rect } from "./homeFrame.ts";
 import { discCentre, discRadius, titleOf } from "./Inside.tsx";
 import { frameOpen, openDirection, type FitName } from "./openFrame.ts";
-import { layInside, nameBoxes } from "../model/insideLayout.ts";
-import { insideOf } from "../insides.ts";
+import { nameBoxes, OPEN_UP_DISTANCE } from "../model/insideLayout.ts";
+import { layoutOf } from "../insides.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 
 /** Where a selection is, and how far away to look at it from. */
@@ -44,6 +44,8 @@ export function selectionFocus(s: Selection): {
       return { target: at(s.table).setY(at(s.table).y + 0.6), distance: 7 };
     case "cargo":
       return { target: anchorPosition(s.holder), distance: 12 };
+    case "holding":
+      return { target: discCentre(s.part), distance: OPEN_UP_DISTANCE };
     case "movement": {
       const m = world.timeline.movements.find((x) => x.id === s.id);
       return { target: m ? anchorPosition(m.to) : new Vector3(), distance: 24 };
@@ -138,9 +140,9 @@ const STORY_HEADING = new Vector3(0, 0, 1);
  * size they are drawn from that far (`Inside.tsx`: grown up to 1.8 times).
  */
 function openNames(id: string, centre: Vector3): FitName[] {
-  const inside = insideOf(id);
-  if (!inside) return [];
-  return nameBoxes(layInside(inside), titleOf(id)).map((b) => ({
+  const lay = layoutOf(id);
+  if (!lay) return [];
+  return nameBoxes(lay, titleOf(id)).map((b) => ({
     // A name stands on its middle: from half its height down, up.
     at: centre.clone().add(new Vector3(b.x, b.y, b.z)),
     halfWidth: b.halfWidth,

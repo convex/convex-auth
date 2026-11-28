@@ -61,6 +61,9 @@ export function highlightOf(s: Selection | null): Highlight {
     case "cargo":
       covered = new Set([s.holder, s.table]);
       break;
+    case "holding":
+      covered = new Set([s.part]);
+      break;
     case "movement": {
       const m = world.timeline.movements.find((x) => x.id === s.id);
       covered = new Set(m ? [m.from, m.to] : []);

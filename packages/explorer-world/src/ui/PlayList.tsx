@@ -33,6 +33,7 @@ import {
 } from "../scene/palette.ts";
 import { project, usePlayback, world, type Selection } from "../store.ts";
 import { useStory } from "./Story.tsx";
+import { setsHolding } from "../insides.ts";
 import { settle } from "./listRest.ts";
 
 const FOLDED_KEY = "explorer.playByPlay.folded";
@@ -71,6 +72,9 @@ function marks(line: PlayLine, sel: Selection | null): boolean {
       );
     case "cargo":
       return line.parts.includes(sel.holder);
+    case "holding":
+      // The lines that set it.
+      return setsHolding(line, sel.part, sel.id);
     case "movement": {
       const run = world.timeline.movements.find((m) => m.id === sel.id)?.run;
       return Boolean(run) && t?.type === "run" && t.id === run;

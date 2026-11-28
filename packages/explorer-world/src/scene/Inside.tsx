@@ -30,7 +30,6 @@ import { inOrder } from "../model/story.ts";
 import { groupFacts, groupName } from "./Groups.tsx";
 import {
   insideNames,
-  layInside,
   NAME_GROW,
   NAME_SIZE,
   nameHeight,
@@ -50,13 +49,14 @@ import {
   type InsideName,
   type LaidPlace,
 } from "../model/insideLayout.ts";
-import { done, insideOf } from "../insides.ts";
+import { done, insideOf, layoutOf } from "../insides.ts";
 import { hoverFrom, hoverGone } from "../hover.ts";
 import { currentState, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { KeepSize, Label } from "./Label.tsx";
 import { openDisc, useDeclutter } from "./Labels.tsx";
 import { chooseOpen, type Opened } from "./openRule.ts";
+import { Held } from "./Held.tsx";
 import { anchorPosition, placementOf } from "./look.ts";
 
 /** A selected part opens from this near (m); a part not selected from this near. */
@@ -75,8 +75,7 @@ const DARK = new Color("#46507a");
 /** The parts that have an inside to open: some place to show. */
 function openable(): string[] {
   return [...world.layout.parts.keys()].filter((id) => {
-    const inside = insideOf(id);
-    return inside && layInside(inside).places.length > 0;
+    return (layoutOf(id)?.places.length ?? 0) > 0;
   });
 }
 
@@ -90,8 +89,8 @@ export function discCentre(id: string, out = new Vector3()): Vector3 {
 
 /** The radius of a part's disc (m). */
 export function discRadius(id: string): number {
-  const inside = insideOf(id);
-  return inside ? layInside(inside).radius + MARGIN : 0;
+  const lay = layoutOf(id);
+  return lay ? lay.radius + MARGIN : 0;
 }
 
 /**
@@ -224,9 +223,16 @@ interface Focus {
   now: string | null;
   /** Each place that took part: the steps it reported in this operation so far, in order. */
   took: Map<string, string[]>;
+  /** The line at the playhead. */
+  line: PlayLine | null;
 }
 
-const NO_FOCUS: Focus = { acting: null, now: null, took: new Map() };
+const NO_FOCUS: Focus = {
+  acting: null,
+  now: null,
+  took: new Map(),
+  line: null,
+};
 
 /** The play-by-play's lines in the order they happened, per world. */
 const ordered = new WeakMap<object, PlayLine[]>();
@@ -241,7 +247,7 @@ function focusOf(part: string, lay: InsideLayout, t: number): Focus {
     if (l.at > t + 1e-6) break;
     last = l;
   }
-  if (!last?.op) return NO_FOCUS;
+  if (!last?.op) return { ...NO_FOCUS, line: last };
   const placeOf = (step: string) =>
     lay.sites.find((s) => s.step === step && s.place)?.place ?? null;
   const took = new Map<string, string[]>();
@@ -259,6 +265,7 @@ function focusOf(part: string, lay: InsideLayout, t: number): Focus {
     acting: mine ? placeOf(mine) : null,
     now: mine,
     took,
+    line: last,
   };
 }
 
@@ -336,11 +343,10 @@ const keptOpen = () => {
 const hoverKey = (part: string) => `inside:${part}`;
 
 function OpenPart({ id }: { id: string }) {
-  const inside = insideOf(id)!;
   // It can close under the pointer, which then gets no pointerout: the line
   // of the place it was on goes with it.
   useEffect(() => () => hoverGone(hoverKey(id)), [id]);
-  const lay = useMemo(() => layInside(inside), [inside]);
+  const lay = layoutOf(id)!;
   const color = placementOf(id)?.color ?? "#9fc4ff";
   const at = useMemo(() => discCentre(id), [id]);
   const top = useMemo(
@@ -366,7 +372,7 @@ function OpenPart({ id }: { id: string }) {
   const focusKey = useRef("");
   useFrame(() => {
     const f = focusOf(id, lay, currentState().time);
-    const k = `${f.acting}|${f.now}|${[...f.took].map(([p, l]) => p + l.join()).join(";")}`;
+    const k = `${f.line?.id}|${f.acting}|${f.now}|${[...f.took].map(([p, l]) => p + l.join()).join(";")}`;
     if (k !== focusKey.current) {
       focusKey.current = k;
       setFocus(f);
@@ -459,6 +465,19 @@ function OpenPart({ id }: { id: string }) {
           />
         ))}
       <Marks part={id} lay={lay} lit={lit} took={focus.took} />
+      <Held
+        part={id}
+        lay={lay}
+        centre={at}
+        radius={lay.radius + MARGIN}
+        line={focus.line}
+        placeOf={(step) => {
+          const site = lay.sites.find((s) => s.step === step && s.place);
+          const p = site && lay.places.find((x) => x.place.id === site.place);
+          return p ? { x: p.x, z: p.z } : null;
+        }}
+        keep={keptOpen}
+      />
     </group>
   );
 }

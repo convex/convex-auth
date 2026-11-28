@@ -50,6 +50,44 @@ export interface InsideLayout {
   places: LaidPlace[];
   holds: LaidHolding[];
   sites: LaidSite[];
+  /** What the part holds, with values (`model/holdings.ts`), in front. */
+  held: LaidHeld[];
+  /** Where the mark of each pair of its holdings that should agree stands. */
+  agree: LaidAgree[];
+}
+
+/**
+ * A holding to lay out (`model/holdings.ts`): its name, the name of its key
+ * or lock in storage, and every text its value line and its note line show
+ * in the recording, so that its block is as wide as the widest.
+ */
+export interface HeldSlot {
+  id: string;
+  name: string;
+  kind: "state" | "key" | "lock" | "listener";
+  /** The key's own name, small beside the holding's (a key, a lock). */
+  small: string | null;
+  values: string[];
+  notes: string[];
+}
+
+/** A holding's block: its shape on the disc, its lines standing over it. */
+export interface LaidHeld {
+  slot: HeldSlot;
+  x: number;
+  z: number;
+  /** The height of its block's middle over the disc (m). */
+  rise: number;
+  width: number;
+  height: number;
+}
+
+/** The mark between two holdings that should agree, in front of them. */
+export interface LaidAgree {
+  pair: [string, string];
+  x: number;
+  z: number;
+  width: number;
 }
 
 const shapeOf = (p: Place): InsideShape =>
@@ -189,13 +227,16 @@ const ringOf = (shape: InsideShape) =>
  * stands over it, centred; its step list stands to its right, from the top
  * of its shape down.
  */
-interface Cell {
-  place: Place;
-  shape: InsideShape;
+interface Room {
   left: number;
   right: number;
   back: number;
   front: number;
+}
+
+interface Cell extends Room {
+  place: Place;
+  shape: InsideShape;
 }
 
 function cellOf(inside: PartInside, place: Place, shape: InsideShape): Cell {
@@ -228,9 +269,9 @@ function cellOf(inside: PartInside, place: Place, shape: InsideShape): Cell {
 }
 
 /** Rows of cells, each no wider than `width`, in order. */
-function rowsOf(cells: Cell[], width: number): Cell[][] {
-  const rows: Cell[][] = [];
-  let row: Cell[] = [];
+function rowsOf<C extends Room>(cells: C[], width: number): C[][] {
+  const rows: C[][] = [];
+  let row: C[] = [];
   let w = 0;
   for (const c of cells) {
     const cw = c.left + c.right;
@@ -247,7 +288,11 @@ function rowsOf(cells: Cell[], width: number): Cell[][] {
 }
 
 /** Places the rows from the back of the disc to its front; returns the extent. */
-function placeRows(rows: Cell[][], z0: number, out: LaidPlace[]) {
+function placeRows<C extends Room>(
+  rows: C[][],
+  z0: number,
+  put: (c: C, x: number, z: number) => void,
+) {
   let z = z0;
   let x1 = 0;
   for (const row of rows) {
@@ -258,7 +303,7 @@ function placeRows(rows: Cell[][], z0: number, out: LaidPlace[]) {
     z += back;
     for (const c of row) {
       x += c.left;
-      out.push({ place: c.place, x, z, shape: c.shape, ring: ringOf(c.shape) });
+      put(c, x, z);
       x += c.right;
     }
     x1 = Math.max(x1, width / 2);
@@ -267,19 +312,123 @@ function placeRows(rows: Cell[][], z0: number, out: LaidPlace[]) {
   return { z, x: x1 };
 }
 
-/** The radius of the circle round a set of boxes centred on the disc. */
-function enclosing(places: LaidPlace[], cells: Map<Place, Cell>): number {
+/** The radius of the circle round a set of rooms placed on the disc. */
+function enclosing(placed: { c: Room; x: number; z: number }[]): number {
   let r = 0;
-  for (const p of places) {
-    const c = cells.get(p.place)!;
+  for (const { c, x, z } of placed)
     for (const dx of [-c.left, c.right])
       for (const dz of [-c.back, c.front])
-        r = Math.max(r, Math.hypot(p.x + dx, p.z + dz));
-  }
+        r = Math.max(r, Math.hypot(x + dx, z + dz));
   return r;
 }
 
-export function layInside(inside: PartInside): InsideLayout {
+/** The sizes of a holding's lines (m, before they grow). */
+export const HELD_SIZE = {
+  name: 0.12,
+  value: 0.12,
+  note: 0.08,
+};
+/** How high a holding's shape stands (m). */
+export const HELD_SHAPE = 0.12;
+/** The gap between two holdings of a pair, where their mark stands (m). */
+const PAIR_GAP = 0.6;
+
+/** A holding's small line: its key's own name, then its note. */
+export const smallLine = (small: string | null, note: string | null) =>
+  [small, note].filter(Boolean).join("  ·  ");
+
+/** A holding's lines: its name, its value, and small, its key's name and its note. */
+export function heldBlock(slot: HeldSlot): { width: number; height: number } {
+  const smalls = slot.notes.length
+    ? slot.notes.map((n) => smallLine(slot.small, n))
+    : [smallLine(slot.small, null)];
+  const width = Math.max(
+    nameWidth(slot.name, HELD_SIZE.name),
+    ...slot.values.map((v) => nameWidth(v, HELD_SIZE.value)),
+    ...smalls.map((v) => nameWidth(v, HELD_SIZE.note)),
+  );
+  const height =
+    nameHeight("h", HELD_SIZE.name) +
+    nameHeight("h", HELD_SIZE.value) +
+    nameHeight("h", HELD_SIZE.note);
+  return { width, height };
+}
+
+/** How high a holding's block stands: its bottom just over its shape on the window. */
+export const heldRise = (height: number) =>
+  (HELD_REACH.top + 0.04 + height / 2) / UP.y;
+
+/**
+ * How far a holding's shape reaches on the window, lit (it grows when the
+ * line at the playhead set it): over its middle, and across (m).
+ */
+export const HELD_REACH = {
+  r: 0.25,
+  top: HELD_SHAPE * 1.3 * UP.y + 0.25 * UP.z,
+};
+
+/** The height of the words of a pair's mark (m, grown). */
+const agreeHeight = () => nameHeight("h", HELD_SIZE.note);
+/** How far in front of its pair's shapes a pair's mark stands (m). */
+const agreeIn = () => HELD_REACH.r + 0.08 + agreeHeight() / 2 / UP.z;
+
+/** A row's cell of holdings: one, or a pair that should agree, side by side. */
+interface HeldCell extends Room {
+  slots: HeldSlot[];
+  /** Each one's shape, across from the cell's middle. */
+  at: number[];
+  blocks: { width: number; height: number }[];
+}
+
+function heldCell(slots: HeldSlot[]): HeldCell {
+  const blocks = slots.map(heldBlock);
+  const top = Math.max(
+    ...blocks.map((b) => heldRise(b.height) * UP.y + b.height / 2),
+  );
+  const back = top / UP.z + 0.14;
+  if (slots.length === 1) {
+    const half = Math.max(blocks[0].width / 2, 0.25) + 0.14;
+    return {
+      slots,
+      at: [0],
+      blocks,
+      left: half,
+      right: half,
+      back,
+      front: 0.36,
+    };
+  }
+  const [a, b] = blocks;
+  return {
+    slots,
+    at: [-(a.width + PAIR_GAP) / 2, (b.width + PAIR_GAP) / 2],
+    blocks,
+    left: a.width + PAIR_GAP / 2 + 0.14,
+    right: b.width + PAIR_GAP / 2 + 0.14,
+    back,
+    front: agreeIn() + agreeHeight() / 2 / UP.z + 0.16,
+  };
+}
+
+/** Every order of a few things, the given one first. */
+function orders_<T>(xs: T[]): T[][] {
+  if (xs.length <= 1) return [xs];
+  return xs.flatMap((x, i) =>
+    orders_([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [
+      x,
+      ...rest,
+    ]),
+  );
+}
+
+/** The widest words a pair's mark can say, as wide as the pair. */
+const agreeWidth = (c: HeldCell) => c.left + c.right - 0.28;
+
+export function layInside(
+  inside: PartInside,
+  held: HeldSlot[] = [],
+  pairs: [string, string][] = [],
+): InsideLayout {
   const shown = inside.places.filter((p) => !p.part && p.kind !== "all");
   const tops = shown.filter((p) => !p.of);
   const runtime = tops.filter((p) => !p.typeOnly && !p.from);
@@ -307,7 +456,18 @@ export function layInside(inside: PartInside): InsideLayout {
     ...members.map((p) => cell(p, "member")),
     ...others.map((p) => cell(p, shapeOf(p))),
   ];
-  const keys = inside.holds.filter((h) => h.kind === "key");
+  // What it holds, with values, in rows in front: a pair that should
+  // agree side by side, its mark between them. With them, the keys, the
+  // lock and the state the structure names are not drawn again.
+  const heldCells: HeldCell[] = [];
+  for (const slot of held) {
+    if (heldCells.some((c) => c.slots.includes(slot))) continue;
+    const pair = pairs.find((p) => p.includes(slot.id));
+    const other = pair && held.find((h) => h !== slot && pair.includes(h.id));
+    heldCells.push(heldCell(other ? [slot, other] : [slot]));
+  }
+  const holdsOwn = held.length ? [] : inside.holds;
+  const keys = holdsOwn.filter((h) => h.kind === "key");
   const keyRow = keys.map((h) => ({
     h,
     half: Math.max(0.2, nameWidth(h.name, NAME_SIZE.key) / 2 + 0.1),
@@ -317,35 +477,92 @@ export function layInside(inside: PartInside): InsideLayout {
   const keyH = nameHeight("k", NAME_SIZE.key);
   const keyIn = (KEY_NAME_RISE * UP.y + keyH / 2) / UP.z + 0.08;
   const keyDepth = keys.length ? keyIn + 0.25 : 0;
-  const state = inside.holds.filter((h) => h.kind === "state");
-  // State is not drawn (Part 2 draws what a part holds).
+  const state = holdsOwn.filter((h) => h.kind === "state");
+  // State is not drawn (what a part holds is drawn with values).
   const stateDepth = 0;
-  let best: { places: LaidPlace[]; radius: number; front: number } | null =
-    null;
+  type Laid = {
+    places: LaidPlace[];
+    held: LaidHeld[];
+    agree: LaidAgree[];
+    radius: number;
+    front: number;
+  };
+  let best: Laid | null = null;
   const widest = Math.max(
     0.6,
     ...[...cells.values()].map((c) => c.left + c.right),
   );
+  const widestHeld = Math.max(0, ...heldCells.map((c) => c.left + c.right));
   const total = body.reduce((w, c) => w + c.left + c.right, 0);
+  const heldTotal = heldCells.reduce((w, c) => w + c.left + c.right, 0);
   const keysWidth = keyRow.reduce((w, k) => w + 2 * k.half, 0);
+  // The holdings' cells in each order (few: a part holds a handful), the
+  // table's first: the order that makes the disc smallest wins.
+  const orders = heldCells.length <= 5 ? orders_(heldCells) : [heldCells];
   for (let k = 0; k <= 12; k++) {
-    const width = Math.max(widest, keysWidth) + ((total - widest) * k) / 12;
-    const places: LaidPlace[] = [];
-    const rows = [...(head.length ? [head] : []), ...rowsOf(body, width)];
-    const end = placeRows(rows, 0, places);
-    // Centre it all in depth, the holdings' rows in front included.
-    const depth = end.z + keyDepth + stateDepth;
-    for (const p of places) p.z -= depth / 2;
-    const front = end.z - depth / 2;
-    let radius = enclosing(places, cells);
-    const corner = (x: number, z: number) =>
-      (radius = Math.max(radius, Math.hypot(x, z)));
-    corner(keysWidth / 2, front + keyDepth);
-    corner(state.length * 0.08, front + keyDepth + stateDepth);
-    if (!best || radius < best.radius - 1e-6) best = { places, radius, front };
+    for (const order of orders)
+      for (let j = 0; j <= (heldCells.length ? 8 : 0); j++) {
+        const width = Math.max(widest, keysWidth) + ((total - widest) * k) / 12;
+        const heldWidth = widestHeld + ((heldTotal - widestHeld) * j) / 8;
+        const placed: { c: Room; x: number; z: number }[] = [];
+        const places: LaidPlace[] = [];
+        const rows = [...(head.length ? [head] : []), ...rowsOf(body, width)];
+        const end = placeRows(rows, 0, (c, x, z) => {
+          places.push({
+            place: c.place,
+            x,
+            z,
+            shape: c.shape,
+            ring: ringOf(c.shape),
+          });
+          placed.push({ c, x, z });
+        });
+        const laidHeld: LaidHeld[] = [];
+        const agree: LaidAgree[] = [];
+        const heldEnd = placeRows(
+          rowsOf(order, heldWidth),
+          end.z + (heldCells.length ? 0.1 : 0),
+          (c, x, z) => {
+            placed.push({ c, x, z });
+            c.slots.forEach((slot, i) =>
+              laidHeld.push({
+                slot,
+                x: x + c.at[i],
+                z,
+                rise: heldRise(c.blocks[i].height),
+                ...c.blocks[i],
+              }),
+            );
+            if (c.slots.length === 2)
+              agree.push({
+                pair: [c.slots[0].id, c.slots[1].id],
+                x: (c.at[0] + c.at[1]) / 2 + x,
+                z: z + agreeIn(),
+                width: agreeWidth(c),
+              });
+          },
+        );
+        // Centre it all in depth, the holdings' rows in front included.
+        const depth =
+          (heldCells.length ? heldEnd.z : end.z) + keyDepth + stateDepth;
+        for (const p of places) p.z -= depth / 2;
+        for (const h of laidHeld) h.z -= depth / 2;
+        for (const a of agree) a.z -= depth / 2;
+        for (const p of placed) p.z -= depth / 2;
+        const front = end.z - depth / 2;
+        let radius = enclosing(placed);
+        const corner = (x: number, z: number) =>
+          (radius = Math.max(radius, Math.hypot(x, z)));
+        corner(keysWidth / 2, front + keyDepth);
+        corner(state.length * 0.08, front + keyDepth + stateDepth);
+        if (!best || radius < best.radius - 1e-6)
+          best = { places, held: laidHeld, agree, radius, front };
+      }
   }
   const radius = Math.max(0.7, best!.radius + 0.1);
   const places = best!.places;
+  const laidHeld = best!.held;
+  const laidAgree = best!.agree;
   // Types and re-exports, small and unnamed, on the back of the rim.
   rim.forEach((p, i) => {
     const a = -Math.PI + (Math.PI * (i + 1)) / (rim.length + 1);
@@ -376,7 +593,7 @@ export function layInside(inside: PartInside): InsideLayout {
       z: best!.front + keyDepth + stateDepth * 0.6,
     }),
   );
-  for (const l of inside.holds.filter((h) => h.kind === "lock")) {
+  for (const l of holdsOwn.filter((h) => h.kind === "lock")) {
     const key = holds.find((h) => h.kind === "key" && h.name === l.detail);
     holds.push({
       kind: "lock",
@@ -419,7 +636,56 @@ export function layInside(inside: PartInside): InsideLayout {
       );
     }
   }
-  return { radius, places, holds, sites };
+  return { radius, places, holds, sites, held: laidHeld, agree: laidAgree };
+}
+
+/** The words under a holding's value for a tie to something not on the map. */
+export const tieWords = (tie: string) => `tied to ${tie}`;
+
+/** The text of a holding's value line as it changes: before, then after. */
+export const changeText = (before: string, after: string) =>
+  `${before} → ${after}`;
+
+/**
+ * The slots of a part's holdings: each one's name, its key's name for a
+ * key or a lock, and every value line and note line the recording's
+ * changes give it (`model/holdings.ts`): the value, the change from the
+ * one before, the note, and the words of a tie to something not on the map.
+ */
+export function heldSlots(
+  defs: { id: string; name: string; kind: HeldSlot["kind"]; place?: string }[],
+  changes: {
+    holding: string;
+    value: string | null;
+    note: string | null;
+    tie: string | null;
+  }[],
+  notKnown: string,
+  isPart: (id: string) => boolean,
+): HeldSlot[] {
+  return defs.map((d) => {
+    const values = new Set([notKnown]);
+    const notes = new Set<string>();
+    let before = notKnown;
+    for (const c of changes) {
+      if (c.holding !== d.id) continue;
+      const after = c.value ?? notKnown;
+      values.add(after);
+      values.add(changeText(before, after));
+      before = after;
+      if (c.note) notes.add(c.note);
+      if (c.tie && !isPart(c.tie)) notes.add(tieWords(c.tie));
+    }
+    return {
+      id: d.id,
+      name: d.name,
+      kind: d.kind,
+      small:
+        (d.kind === "key" || d.kind === "lock") && d.place ? d.place : null,
+      values: [...values],
+      notes: [...notes],
+    };
+  });
 }
 
 /** How high a stored key's name stands over it (m). */
@@ -474,6 +740,24 @@ export function nameBoxes(
       height: nameHeight("T", NAME_SIZE.path),
     });
   }
+  for (const h of lay.held)
+    out.push({
+      of: `held:${h.slot.id}`,
+      x: h.x,
+      y: h.rise,
+      z: h.z,
+      halfWidth: h.width / 2,
+      height: h.height,
+    });
+  for (const a of lay.agree)
+    out.push({
+      of: `agree:${a.pair.join("+")}`,
+      x: a.x,
+      y: 0,
+      z: a.z,
+      halfWidth: a.width / 2,
+      height: nameHeight("h", HELD_SIZE.note),
+    });
   for (const n of insideNames(lay)) {
     if (n.kind === "state") continue;
     const p = n.place ? lay.places.find((x) => x.place.id === n.place) : null;

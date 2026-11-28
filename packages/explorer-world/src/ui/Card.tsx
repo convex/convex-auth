@@ -8,8 +8,10 @@
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import { doneBy } from "../model/done.ts";
-import { layInside } from "../model/insideLayout.ts";
-import { done, insideOf } from "../insides.ts";
+import { done, heldAt, insideOf, layoutOf, lineOf } from "../insides.ts";
+import { NOT_KNOWN, type Source } from "../model/holdings.ts";
+import type { PlayLine } from "../model/playByPlay.ts";
+import { titleOf } from "../scene/Inside.tsx";
 import { groupFacts, groupName } from "../scene/Groups.tsx";
 import { highlightOf } from "../scene/highlight.ts";
 import { cardAt } from "../scene/CardAnchor.tsx";
@@ -155,7 +157,78 @@ function partCard(id: string, state: WorldState): CardContent {
         ? { text: world.presentation.parts[id].summary! }
         : undefined),
     doing,
-    opens: inside ? layInside(inside).places.length > 0 : false,
+    opens: (layoutOf(id)?.places.length ?? 0) > 0,
+  };
+}
+
+/** Time goes to a line of the list, and holds; the list shows it. */
+function goToLine(line: PlayLine) {
+  const s = usePlayback.getState();
+  s.setTime(line.at + 0.02);
+  s.pause();
+  usePlayback.setState({
+    listTo: { line: line.id, section: line.section, seq: Date.now() },
+  });
+}
+
+/** A report that set a holding, as a link to its line in the list. */
+function SetBy({ source }: { source: Source }) {
+  const line = lineOf(source);
+  if (!line)
+    return source.step === "page.newDocument" ? (
+      <>the page leaving its document</>
+    ) : (
+      <span className="mono">{source.step}</span>
+    );
+  return (
+    <button className="link inline" onClick={() => goToLine(line)}>
+      {line.who} {line.text}
+    </button>
+  );
+}
+
+/**
+ * A holding's card: its value now, the report that set it (a link to its
+ * line), what it was before, and where it lives in the source.
+ */
+function holdingCard(part: string, id: string, t: number): CardContent {
+  const h = heldAt(part, id, t);
+  if (!h) return { kind: `held by ${labelOf(part)}`, title: id, doing: [] };
+  return {
+    kind: `held by ${titleOf(part).label}`,
+    title: h.name,
+    doing: [
+      <span key="value" className={h.value === null ? "dim" : undefined}>
+        {h.text}
+        {h.note && <span className="dim"> · {h.note}</span>}
+      </span>,
+      ...(h.setBy
+        ? [
+            <span key="by" className="small">
+              <span className="dim">Set by </span>
+              <SetBy source={h.setBy} />
+            </span>,
+          ]
+        : []),
+      ...(h.before
+        ? [
+            <span key="before" className="small">
+              <span className="dim">Before: </span>
+              {h.before.value ?? NOT_KNOWN}
+              <span className="dim">, set by </span>
+              <SetBy source={h.before.setBy} />
+            </span>,
+          ]
+        : []),
+      ...(h.place
+        ? [
+            <span key="place" className="small">
+              <span className="dim">In the source: </span>
+              <span className="mono">{h.place}</span>
+            </span>,
+          ]
+        : []),
+    ],
   };
 }
 
@@ -190,6 +263,8 @@ export function cardOf(s: Selection, state: WorldState): CardContent {
             ],
       };
     }
+    case "holding":
+      return holdingCard(s.part, s.id, t);
     case "cargo": {
       const held = state.holdings.get(s.holder)?.find((c) => c.row === s.row);
       return {
@@ -368,10 +443,13 @@ export function Card() {
     .map((x) => x.other)
     .filter((id, i, all) => all.indexOf(id) === i && placementOf(id));
   const { select, flyTo, setDetail } = usePlayback.getState();
+  // A holding is on its part's opened disc, where the viewer is.
   const way =
     selected.type === "part"
       ? wayThere(selected.id, c.opens ?? false, framed)
-      : "go";
+      : selected.type === "holding"
+        ? null
+        : "go";
   return (
     <aside className="card panel" ref={box} aria-label={c.title}>
       <div className="card-kind">

@@ -17,6 +17,7 @@ import phrases from "./phrases.json";
 import page from "./recording-page.ndjson?raw";
 import cli from "./recording-cli.ndjson?raw";
 import { insideOf } from "./inside.ts";
+import { holdings } from "./holdings.ts";
 import { readStory } from "../../src/model/story.ts";
 
 // The stories, one file each, in the order of their names.
@@ -36,4 +37,5 @@ export const source: ProjectSource = {
   timelines: { page, cli },
   inside: insideOf(structure),
   stories,
+  holdings,
 };

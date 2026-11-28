@@ -7,11 +7,14 @@ import { useFrame } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { currentState, usePlayback, world, type Selection } from "../store.ts";
 import { anchorPosition, placementOf } from "./look.ts";
+import { layoutOf } from "../insides.ts";
+import { discCentre } from "./Inside.tsx";
 
 /** The selection's point on the window, in CSS pixels; `on` is false when it is behind the camera or off the window. */
 export const cardAt = { x: 0, y: 0, on: false };
 
 const v = new Vector3();
+const v2 = new Vector3();
 
 /** The point a selection stands at, at shown time `t`. */
 export function selectionPoint(s: Selection, t: number, out: Vector3): boolean {
@@ -27,6 +30,13 @@ export function selectionPoint(s: Selection, t: number, out: Vector3): boolean {
     case "cargo":
       anchorPosition(s.holder, out);
       return true;
+    case "holding": {
+      // Its block on the opened disc.
+      const h = layoutOf(s.part)?.held.find((x) => x.slot.id === s.id);
+      discCentre(s.part, out);
+      if (h) out.add(v2.set(h.x, h.rise, h.z));
+      return true;
+    }
     case "run": {
       const r = world.recording.runs.find((x) => x.id === s.id);
       if (!r) return false;
