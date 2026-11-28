@@ -1396,3 +1396,34 @@ button {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+/* The legend, top right under the camera's buttons. */
+.legend {
+  top: 74px;
+  right: 18px;
+  padding: 6px 10px 8px;
+  font-size: 12px;
+  color: var(--dim);
+  max-width: 220px;
+}
+.legend-title {
+  font-size: 11px;
+  color: var(--dim);
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.legend ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}

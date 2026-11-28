@@ -1,3 +1,4 @@
+import { Legend } from "./ui/Legend.tsx";
 import { Canvas } from "@react-three/fiber";
 import { ACESFilmicToneMapping } from "three";
 import { isDrag } from "./scene/clicks.ts";
@@ -60,6 +61,7 @@ export function App() {
       {!replay && <PlayList />}
       {!replay && <Story />}
       <CameraHud full={replay} />
+      <Legend />
       <Card />
       <Inspector />
       {replay ? <Timeline /> : <LiveLine />}
