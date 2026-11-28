@@ -484,6 +484,10 @@ function place(
           }
         : last;
       const key = p.item.lights?.[1];
+      // A step at the key the body is already at (the answer of a storage
+      // call it asked there) adds no trip: the body waits at the key and
+      // goes back after it (see `operations`).
+      const atKey = !!key && was?.anchor === key;
       // From a key to another key of the same module, the body goes
       // straight across (see `operations`): the hop is the key's.
       if (was)
@@ -491,26 +495,30 @@ function place(
           s,
           was.at +
             b *
-              (was.anchor === p.item.part
-                ? HOP_SAME
-                : was.keyOf === p.item.part
-                  ? key
-                    ? 0
-                    : HOP_KEY
-                  : HOP),
+              (atKey
+                ? 0
+                : was.anchor === p.item.part
+                  ? HOP_SAME
+                  : was.keyOf === p.item.part
+                    ? key
+                      ? 0
+                      : HOP_KEY
+                    : HOP),
         );
       opAt.set(
         op,
-        key
-          ? {
-              at: s + b * HOP_KEY,
-              anchor: key,
-              keyOf: p.item.part,
-              real: p.real,
-            }
-          : { at: s, anchor: p.item.part, real: p.real },
+        atKey
+          ? { at: s, anchor: key, keyOf: p.item.part, real: p.real }
+          : key
+            ? {
+                at: s + b * HOP_KEY,
+                anchor: key,
+                keyOf: p.item.part,
+                real: p.real,
+              }
+            : { at: s, anchor: p.item.part, real: p.real },
       );
-      bodiesAt = Math.max(bodiesAt, key ? s + b * HOP_KEY : s);
+      bodiesAt = Math.max(bodiesAt, key && !atKey ? s + b * HOP_KEY : s);
     } else if (p.kind === "run") s = Math.max(s, bodiesAt);
     at.set(p, s);
     if (p.kind === "run") {

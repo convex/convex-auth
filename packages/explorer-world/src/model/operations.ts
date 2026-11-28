@@ -241,19 +241,26 @@ export function operations(
     const points: OpPoint[] = [];
     const call = matchCall(steps, runs, brackets);
     const span = call ? calls.get(call.id) : undefined;
-    // The module of the key the body was last at, and when.
+    // The module of the key the body was last at, the key, and when.
     let inKeyOf: string | null = null;
+    let inKey: string | null = null;
     let lastAt = -Infinity;
     // The body's visits to storage keys, with the page's order of the step.
     const visits: Visit[] = [];
     for (const { item, at } of steps) {
       // Out with the call and back in between: not at the key any more.
-      if (span && lastAt < span.out && at > span.out) inKeyOf = null;
+      if (span && lastAt < span.out && at > span.out) inKeyOf = inKey = null;
       lastAt = at;
       // The key the step names, one hop after the module (the schedule
       // leaves the time for it). From a key of the same module the body
       // goes straight to the next key, inside the module.
       const key = item.lights?.[1];
+      // A step at the key the body is at (the answer of a storage call it
+      // asked there): the body waits there and leaves after it.
+      if (key && key === inKey) {
+        points.push({ at, anchor: key, step: item.step! });
+        continue;
+      }
       if (!(key && inKeyOf === item.part))
         points.push({ at, anchor: item.part, step: item.step! });
       if (key) {
@@ -265,6 +272,7 @@ export function operations(
         visits.push({ point: points.at(-1)!, key, order: item.order });
       }
       inKeyOf = key ? item.part : null;
+      inKey = key ?? null;
     }
     const path: OpPath = {
       id,
