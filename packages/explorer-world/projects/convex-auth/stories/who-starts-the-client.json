@@ -49,7 +49,7 @@
       "say": "It reads the session from storage: both keys, once. Memory does not take what it read yet: that waits for the reads to come back.",
       "pin": {
         "from": {
-          "step": "storage.read",
+          "step": "storage.read.asked",
           "detail": {
             "key": "__convexAuthJWT"
           }

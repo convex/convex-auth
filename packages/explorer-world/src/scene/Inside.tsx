@@ -25,11 +25,26 @@ import {
   Vector3,
 } from "three";
 import { doneBy } from "../model/done.ts";
-import { allLines, playByPlayOf } from "../model/playByPlay.ts";
+import { allLines, playByPlayOf, type PlayLine } from "../model/playByPlay.ts";
+import { inOrder } from "../model/story.ts";
+import { groupFacts, groupName } from "./Groups.tsx";
 import {
   insideNames,
   layInside,
+  NAME_GROW,
+  NAME_SIZE,
+  nameHeight,
+  nameRise,
+  nameWidth,
+  DISC_MARGIN as MARGIN,
+  KEY_NAME_RISE,
   OPEN_UP_DISTANCE,
+  titleAt,
+  SHAPE_SIZE,
+  shapeHeight,
+  stepsBox,
+  STEP_MARK,
+  stepList,
   type InsideLayout,
   type InsideName,
   type LaidPlace,
@@ -50,12 +65,8 @@ export const OPEN_NEAR = 8;
 const LIFT = 1.1;
 /** How long a segment flashes after its step was reported (s of shown time). */
 const FLASH = 1.4;
-/** The size of the names of the steps a place reported (m). */
-const STEP_SIZE = 0.058;
 /** How long an opening disc takes to grow to its size (s). */
 const OPENING = 0.45;
-/** The margin of the disc around what it holds (m). */
-const MARGIN = 0.6;
 
 const LIT = new Color("#ffcf6a");
 const DARK = new Color("#46507a");
@@ -185,6 +196,108 @@ function goToStep(part: string, step: string) {
   });
 }
 
+/** What acts on a disc now (`focusOf`). */
+interface Focus {
+  /** The place that reported the step at the playhead. */
+  acting: string | null;
+  /** That step. */
+  now: string | null;
+  /** The places that reported a step of the operation at the playhead. */
+  related: Set<string>;
+}
+
+const NO_FOCUS: Focus = { acting: null, now: null, related: new Set() };
+
+/** The play-by-play's lines in the order they happened, per world. */
+const ordered = new WeakMap<object, PlayLine[]>();
+
+/**
+ * What acts on a part's disc at shown time `t`: in the operation of the
+ * newest line by then, the steps this part reported; the last of them is
+ * the step at the playhead, and its place the acting one.
+ */
+function focusOf(part: string, lay: InsideLayout, t: number): Focus {
+  const sections = playByPlayOf(world);
+  let lines = ordered.get(sections);
+  if (!lines) ordered.set(sections, (lines = inOrder(allLines(sections))));
+  let last: PlayLine | null = null;
+  for (const l of lines) {
+    if (l.at > t + 1e-6) break;
+    last = l;
+  }
+  if (!last?.op) return NO_FOCUS;
+  const mine = lines.filter(
+    (l) =>
+      l.op === last.op && l.reporter === part && l.step && l.at <= t + 1e-6,
+  );
+  if (!mine.length) return NO_FOCUS;
+  const placeOf = (step: string) =>
+    lay.sites.find((s) => s.step === step)?.place ?? null;
+  const now = mine.at(-1)!.step!;
+  return {
+    acting: placeOf(now),
+    now,
+    related: new Set(
+      mine.map((l) => placeOf(l.step!)).filter((p): p is string => !!p),
+    ),
+  };
+}
+
+/** Where a part stands: its island, then its group, by name. */
+export function pathOf(part: string): string {
+  const p = placementOf(part);
+  const island = p?.island ? (world.index.part.get(p.island)?.label ?? "") : "";
+  const group = groupFacts().groupOf.get(part);
+  return [island, group && group.id !== part ? groupName(group) : ""]
+    .filter(Boolean)
+    .join(" › ");
+}
+
+/**
+ * The disc's title: the part's own name, the largest text in the scene, on
+ * the back of its rim; where it stands, small beside it.
+ */
+function Title({ part, radius }: { part: string; radius: number }) {
+  const label = world.index.part.get(part)?.label ?? part;
+  const path = pathOf(part);
+  const titleW = nameWidth(label, NAME_SIZE.title);
+  const pathW = nameWidth(path, NAME_SIZE.path);
+  const entry = (key: string, text: string): InsideName => ({
+    key,
+    place: null,
+    kind: "export",
+    text,
+    priority: 100,
+    far: OPEN_UP_DISTANCE * 2.5,
+  });
+  // Over the back of the rim: on the window, just above the disc.
+  const { y, z } = titleAt(radius);
+  return (
+    <>
+      <PlaceName
+        name={`${part}|title`}
+        entry={entry("title", label)}
+        y={y}
+        z={z}
+        size={NAME_SIZE.title}
+        bold
+        color="#ffffff"
+      />
+      {path && (
+        <PlaceName
+          name={`${part}|path`}
+          entry={entry("path", path)}
+          x={titleW / 2 + 0.25 + pathW / 2}
+          y={y}
+          z={z}
+          size={NAME_SIZE.path}
+          color="#9aa6cc"
+        />
+      )}
+    </>
+  );
+}
+
 /** The open part was opened on purpose and is kept open (`openRule.ts`). */
 const keptOpen = () => {
   const s = usePlayback.getState();
@@ -219,10 +332,25 @@ function OpenPart({ id }: { id: string }) {
       setLit(now);
     }
   });
-  const names = useMemo(
-    () => insideNames(lay, new Set([...lit.keys()])),
-    [lay, lit],
-  );
+  const names = useMemo(() => insideNames(lay), [lay]);
+  // What acts now, in the operation at the playhead (`focusOf`).
+  const [focus, setFocus] = useState<Focus>(NO_FOCUS);
+  const focusKey = useRef("");
+  useFrame(() => {
+    const f = focusOf(id, lay, currentState().time);
+    const k = `${f.acting}|${f.now}|${[...f.related].join()}`;
+    if (k !== focusKey.current) {
+      focusKey.current = k;
+      setFocus(f);
+    }
+  });
+  // The steps of each place that were reported by now.
+  const litSteps = useMemo(() => {
+    const out = new Set<string>();
+    for (const s of lay.sites)
+      if (lit.has(s.id)) out.add(`${s.place}|${s.step}`);
+    return out;
+  }, [lay, lit]);
   const reported = useMemo(() => {
     const out = new Set<string>();
     for (const s of lay.sites) if (s.place && lit.has(s.id)) out.add(s.place);
@@ -286,6 +414,7 @@ function OpenPart({ id }: { id: string }) {
           toneMapped={false}
         />
       </mesh>
+      <Title part={id} radius={lay.radius} />
       {lay.places.map((p) => (
         <PlaceShape
           key={p.place.id}
@@ -294,6 +423,10 @@ function OpenPart({ id }: { id: string }) {
           color={color}
           reported={reported.has(p.place.id)}
           names={names.filter((n) => n.place === p.place.id)}
+          acting={focus.acting === p.place.id}
+          faint={focus.related.size > 0 && !focus.related.has(p.place.id)}
+          now={focus.acting === p.place.id ? focus.now : null}
+          litSteps={litSteps}
         />
       ))}
       {lay.holds.map((h, i) => (
@@ -309,34 +442,39 @@ function OpenPart({ id }: { id: string }) {
   );
 }
 
-const SIZE: Record<LaidPlace["shape"], number> = {
-  class: 0.4,
-  function: 0.14,
-  member: 0.11,
-  value: 0.12,
-  type: 0.05,
-  reexport: 0.06,
-};
-
 function PlaceShape({
   part,
   laid,
   color,
   reported,
   names,
+  acting,
+  faint,
+  now,
+  litSteps,
 }: {
   part: string;
   laid: LaidPlace;
   color: string;
   reported: boolean;
   names: InsideName[];
+  /** It reported the step at the playhead. */
+  acting: boolean;
+  /** It has nothing to do with the operation at the playhead. */
+  faint: boolean;
+  /** The step at the playhead, when it is this place's. */
+  now: string | null;
+  /** `place|step` of the steps reported by now. */
+  litSteps: Set<string>;
 }) {
   const { place, shape } = laid;
-  const r = SIZE[shape];
+  const r = SHAPE_SIZE[shape];
   const quiet = shape === "type" || shape === "reexport";
-  const tint = reported
-    ? new Color(color).lerp(LIT, 0.65).multiplyScalar(1.3)
-    : new Color(color).multiplyScalar(quiet ? 0.4 : 0.75);
+  const tint = acting
+    ? new Color(LIT).multiplyScalar(1.6)
+    : reported
+      ? new Color(color).lerp(LIT, 0.65).multiplyScalar(faint ? 0.45 : 1.3)
+      : new Color(color).multiplyScalar(quiet ? 0.4 : faint ? 0.3 : 0.75);
   const handlers = {
     onPointerMove: (e: ThreeEvent<PointerEvent>) => {
       e.stopPropagation();
@@ -354,13 +492,23 @@ function PlaceShape({
       usePlayback.getState().select({ type: "part", id: part });
     },
   };
-  const h = shape === "class" ? 0.08 : shape === "value" ? 0.05 : r * 1.6;
+  const h = shapeHeight(shape);
   const own = names.find((n) => n.kind !== "steps");
   const steps = names.find((n) => n.kind === "steps");
-  const size = shape === "member" ? 0.085 : shape === "class" ? 0.17 : 0.11;
+  const size =
+    shape === "member"
+      ? NAME_SIZE.member
+      : shape === "class"
+        ? NAME_SIZE.class
+        : NAME_SIZE.export;
+  // The step list beside it: its box's middle, so it is judged where it is.
+  const stepNames = steps
+    ? steps.text.split("\n").map((l) => l.slice(STEP_MARK.other.length))
+    : [];
+  const list = steps && { text: stepList(stepNames, now), steps: stepNames };
   return (
     <group position={[laid.x, 0, laid.z]}>
-      <mesh position-y={h / 2} {...handlers}>
+      <mesh position-y={h / 2} scale={acting ? 1.25 : 1} {...handlers}>
         {shape === "value" ? (
           <boxGeometry args={[r * 1.6, h, r * 1.6]} />
         ) : (
@@ -373,28 +521,110 @@ function PlaceShape({
       {own && (
         <PlaceName
           name={`${part}|${own.key}`}
-          entry={own}
-          y={h + (shape === "class" ? 0.24 : 0.17)}
+          entry={acting ? { ...own, priority: 99 } : own}
+          y={nameRise(shape)}
           size={size}
-          color={reported ? "#fff1cf" : "#ffffff"}
+          bold={acting || shape === "class"}
+          color={
+            acting
+              ? "#ffd166"
+              : faint
+                ? "#596182"
+                : reported
+                  ? "#fff1cf"
+                  : "#ffffff"
+          }
         />
       )}
-      {steps && (
-        <PlaceName
+      {list && steps && (
+        <StepList
           name={`${part}|${steps.key}`}
-          entry={steps}
-          // It hangs from its top line, toward the viewer from the place.
-          y={h + 0.06}
-          top
-          z={laid.ring + 0.12}
-          size={STEP_SIZE}
-          color="#ffd98a"
-          onPick={(i) => {
-            const step = steps.text.split("\n")[i];
-            if (step) goToStep(part, step);
-          }}
+          entry={{ ...steps, text: list.text, priority: acting ? 98 : 52 }}
+          box={stepsBox(shape, place.name, list.text)}
+          lines={list.text.split("\n").map((text, i) => ({
+            text,
+            color: stepColor(list.steps[i], place.id, litSteps, now, faint),
+            bold: list.steps[i] === now,
+            pick: () => goToStep(part, list.steps[i]),
+          }))}
         />
       )}
+    </group>
+  );
+}
+
+/** A step's colour in a list: reported ones lit, the one at the playhead brightest. */
+function stepColor(
+  step: string,
+  place: string,
+  lit: Set<string>,
+  now: string | null,
+  faint: boolean,
+): string {
+  if (step === now) return "#ffffff";
+  if (lit.has(`${place}|${step}`)) return faint ? "#a89060" : "#ffd98a";
+  return faint ? "#4d5578" : "#7f8ab8";
+}
+
+/**
+ * A place's step list beside it: one name to the declutter, its lines each
+ * in its own colour, each a click that goes to that step.
+ */
+function StepList({
+  name,
+  entry,
+  box,
+  lines,
+}: {
+  name: string;
+  entry: InsideName;
+  box: ReturnType<typeof stepsBox>;
+  lines: { text: string; color: string; bold: boolean; pick: () => void }[];
+}) {
+  const size = NAME_SIZE.steps;
+  const group = useDeclutter(`inside:${name}`, {
+    chars: Math.max(...lines.map((l) => l.text.length)),
+    lines: lines.length,
+    size,
+    grow: { distance: 5, max: NAME_GROW },
+    priority: entry.priority,
+    hideFar: entry.far,
+    keep: keptOpen,
+    over: true,
+  });
+  // In font units (the list grows as one): its top, a line's height.
+  const lineH = nameHeight("s", size) / NAME_GROW;
+  const top = box.height / 2 / NAME_GROW;
+  const left = -box.halfWidth / NAME_GROW;
+  return (
+    <group ref={group} position={[box.x, 0, box.z]}>
+      <KeepSize distance={5} max={NAME_GROW}>
+        <Billboard>
+          {lines.map((l, i) => (
+            <group
+              key={l.text}
+              position={[left, top - (i + 0.5) * lineH, 0]}
+              onClick={(e: ThreeEvent<MouseEvent>) => {
+                e.stopPropagation();
+                if (!isDrag(e)) l.pick();
+              }}
+            >
+              <Label
+                fontSize={size}
+                color={l.color}
+                outlineWidth={size * 0.1}
+                outlineColor="#03050a"
+                weight={l.bold ? "bold" : "regular"}
+                anchorX="left"
+                anchorY="middle"
+                renderOrder={1}
+              >
+                {l.text}
+              </Label>
+            </group>
+          ))}
+        </Billboard>
+      </KeepSize>
     </group>
   );
 }
@@ -402,23 +632,29 @@ function PlaceShape({
 function PlaceName({
   name,
   entry,
+  x = 0,
   y,
   z = 0,
   size,
   color,
-  top = false,
+  bold = false,
+  anchorX = "center",
+  left = 0,
   onPick,
 }: {
   name: string;
   entry: InsideName;
   /** A click on its line `i` (of its text's lines). */
   onPick?: (i: number) => void;
+  x?: number;
   y: number;
   z?: number;
-  /** Hang from its top line rather than stand on its middle. */
-  top?: boolean;
   size: number;
   color: string;
+  bold?: boolean;
+  /** Text set from its left edge, `left` from the middle of its box (in font units). */
+  anchorX?: "center" | "left";
+  left?: number;
 }) {
   const group = useDeclutter(`inside:${name}`, {
     chars: Math.max(...entry.text.split("\n").map((l) => l.length)),
@@ -434,7 +670,7 @@ function PlaceName({
   return (
     <group
       ref={group}
-      position={[0, y, z]}
+      position={[x, y, z]}
       onClick={
         onPick &&
         ((e: ThreeEvent<MouseEvent>) => {
@@ -458,11 +694,12 @@ function PlaceName({
             color={color}
             outlineWidth={size * 0.1}
             outlineColor="#03050a"
-            weight={size >= 0.15 ? "bold" : "regular"}
-            anchorY={top ? "top" : "middle"}
-            // After the disc: the step names hang from their top line, and
-            // seen from aside their last line is under the disc's surface;
-            // drawn before it, the disc would cover it.
+            weight={bold || size >= 0.15 ? "bold" : "regular"}
+            anchorX={anchorX}
+            anchorY="middle"
+            position={[left, 0, 0]}
+            // After the disc: seen from aside, a name low on it is partly
+            // under its surface; drawn before it, the disc would cover it.
             renderOrder={1}
           >
             {entry.text}
@@ -521,7 +758,7 @@ function HoldShape({
         <PlaceName
           name={`${part}|${name.key}`}
           entry={name}
-          y={key ? 0.26 : 0.1}
+          y={key ? KEY_NAME_RISE : 0.1}
           size={key ? 0.075 : 0.05}
           color={key ? "#c9fff2" : "#aab6d8"}
         />

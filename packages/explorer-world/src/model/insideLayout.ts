@@ -71,6 +71,208 @@ const around = (n: number, r: number, start = -Math.PI / 2) =>
     return [Math.cos(a) * r, Math.sin(a) * r] as const;
   });
 
+/** The radius of a place's shape (m). */
+export const SHAPE_SIZE: Record<InsideShape, number> = {
+  class: 0.4,
+  function: 0.14,
+  member: 0.11,
+  value: 0.12,
+  type: 0.05,
+  reexport: 0.06,
+};
+
+/** The size of a name on the disc (m), before it grows with distance. */
+export const NAME_SIZE = {
+  class: 0.17,
+  export: 0.11,
+  member: 0.085,
+  steps: 0.072,
+  key: 0.075,
+  title: 0.26,
+  path: 0.09,
+};
+
+/** How much a name grows, seen from as far as an opened part is framed. */
+export const NAME_GROW = 1.8;
+/** The width of a character, in font sizes (on average). */
+const EM = 0.58;
+/** A line's height, in font sizes. */
+const LINE = 1.3;
+
+/** The width of a name on the disc, grown (m). */
+export const nameWidth = (text: string, size: number) =>
+  Math.max(...text.split("\n").map((l) => l.length)) * size * EM * NAME_GROW;
+
+/** The height of a name on the disc, grown (m). */
+export const nameHeight = (text: string, size: number) =>
+  text.split("\n").length * size * LINE * NAME_GROW;
+
+/**
+ * The opened disc is seen from as far out as up (`openFrame.ts`): a point
+ * `y` over the disc and `z` toward the viewer stands `UP.y * y - UP.z * z`
+ * up the window (m).
+ */
+export const UP = {
+  y: 5.2 / Math.hypot(5.2, 6.4),
+  z: 6.4 / Math.hypot(5.2, 6.4),
+};
+
+/** How high over its place a name stands, and where a place's step list begins. */
+export const nameRise = (shape: InsideShape) =>
+  shapeHeight(shape) + (shape === "class" ? 0.24 : 0.17);
+export const shapeHeight = (shape: InsideShape) =>
+  shape === "class" ? 0.08 : shape === "value" ? 0.05 : SHAPE_SIZE[shape] * 1.6;
+/** A place's name size. */
+export const placeNameSize = (shape: InsideShape) =>
+  shape === "member"
+    ? NAME_SIZE.member
+    : shape === "class"
+      ? NAME_SIZE.class
+      : NAME_SIZE.export;
+
+/**
+ * Where a place's step list stands, from the place: its middle, laid on the
+ * disc (y 0), its top just under the place's name on the window, beside
+ * its step marks.
+ */
+export function stepsBox(
+  shape: InsideShape,
+  name: string,
+  list: string,
+): { x: number; z: number; halfWidth: number; height: number } {
+  const w = nameWidth(list, NAME_SIZE.steps);
+  const h = nameHeight(list, NAME_SIZE.steps);
+  const nameBottom =
+    nameRise(shape) * UP.y - nameHeight(name, placeNameSize(shape)) / 2;
+  const top = Math.min(shapeHeight(shape) * UP.y, nameBottom - 0.04);
+  return {
+    x: ringOf(shape) + STEPS_GAP + w / 2,
+    z: (h / 2 - top) / UP.z,
+    halfWidth: w / 2,
+    height: h,
+  };
+}
+
+/** The gap between a place's step marks and its step list (m). */
+export const STEPS_GAP = 0.1;
+
+/** The names of the steps a place can report, once each, in source order. */
+export function stepsOf(inside: PartInside, place: string): string[] {
+  const list = inside.sites
+    .filter((s) => s.place === place)
+    .sort((a, b) => a.line - b.line)
+    .map((s) => s.step);
+  return [...new Set(list)];
+}
+
+/** The mark before the step at the playhead in a step list, and before the others. */
+export const STEP_MARK = { now: "› ", other: "  " };
+
+/** A place's step list: one step to a line, the one at the playhead (`now`) marked. */
+export const stepList = (steps: string[], now: string | null) =>
+  steps
+    .map((s) => (s === now ? STEP_MARK.now : STEP_MARK.other) + s)
+    .join("\n");
+
+/** The ring a place's step marks stand on. */
+const ringOf = (shape: InsideShape) =>
+  shape === "class" ? 0.62 : shape === "member" ? 0.3 : 0.26;
+
+/**
+ * The room a place takes on the disc: to its left and right (m, across the
+ * window), behind and in front of it (m, along the disc's depth). Its name
+ * stands over it, centred; its step list stands to its right, from the top
+ * of its shape down.
+ */
+interface Cell {
+  place: Place;
+  shape: InsideShape;
+  left: number;
+  right: number;
+  back: number;
+  front: number;
+}
+
+function cellOf(inside: PartInside, place: Place, shape: InsideShape): Cell {
+  const ring = ringOf(shape);
+  const nameSize =
+    shape === "class"
+      ? NAME_SIZE.class
+      : shape === "member"
+        ? NAME_SIZE.member
+        : NAME_SIZE.export;
+  const half = nameWidth(place.name, nameSize) / 2;
+  const steps = stepsOf(inside, place.id);
+  const text = stepList(steps, null);
+  const list = steps.length
+    ? ring + STEPS_GAP + nameWidth(text, NAME_SIZE.steps)
+    : 0;
+  // On the window: the name's top, and the list's bottom.
+  const top = nameRise(shape) * UP.y + nameHeight(place.name, nameSize) / 2;
+  const box = steps.length ? stepsBox(shape, place.name, text) : null;
+  const bottom = box ? box.z * UP.z + box.height / 2 : 0;
+  return {
+    place,
+    shape,
+    left: Math.max(half, ring) + 0.12,
+    right: Math.max(half, ring, list) + 0.12,
+    back: Math.max(ring, top / UP.z) + 0.16,
+    front: Math.max(ring, bottom / UP.z) + 0.16,
+  };
+}
+
+/** Rows of cells, each no wider than `width`, in order. */
+function rowsOf(cells: Cell[], width: number): Cell[][] {
+  const rows: Cell[][] = [];
+  let row: Cell[] = [];
+  let w = 0;
+  for (const c of cells) {
+    const cw = c.left + c.right;
+    if (row.length && w + cw > width) {
+      rows.push(row);
+      row = [];
+      w = 0;
+    }
+    row.push(c);
+    w += cw;
+  }
+  if (row.length) rows.push(row);
+  return rows;
+}
+
+/** Places the rows from the back of the disc to its front; returns the extent. */
+function placeRows(rows: Cell[][], z0: number, out: LaidPlace[]) {
+  let z = z0;
+  let x1 = 0;
+  for (const row of rows) {
+    const back = Math.max(...row.map((c) => c.back));
+    const front = Math.max(...row.map((c) => c.front));
+    const width = row.reduce((w, c) => w + c.left + c.right, 0);
+    let x = -width / 2;
+    z += back;
+    for (const c of row) {
+      x += c.left;
+      out.push({ place: c.place, x, z, shape: c.shape, ring: ringOf(c.shape) });
+      x += c.right;
+    }
+    x1 = Math.max(x1, width / 2);
+    z += front;
+  }
+  return { z, x: x1 };
+}
+
+/** The radius of the circle round a set of boxes centred on the disc. */
+function enclosing(places: LaidPlace[], cells: Map<Place, Cell>): number {
+  let r = 0;
+  for (const p of places) {
+    const c = cells.get(p.place)!;
+    for (const dx of [-c.left, c.right])
+      for (const dz of [-c.back, c.front])
+        r = Math.max(r, Math.hypot(p.x + dx, p.z + dz));
+  }
+  return r;
+}
+
 export function layInside(inside: PartInside): InsideLayout {
   const shown = inside.places.filter((p) => !p.part && p.kind !== "all");
   const tops = shown.filter((p) => !p.of);
@@ -86,84 +288,94 @@ export function layInside(inside: PartInside): InsideLayout {
   const others = runtime.filter((p) => p !== main);
   const rim = tops.filter((p) => p.typeOnly || p.from);
 
-  const inner = main
-    ? members.length
-      ? Math.max(1.2, 0.6 + members.length * 0.15)
-      : 0
-    : 0;
-  const middle = Math.max(
-    inner + 0.9,
-    main ? 0 : 0.35 + others.length * 0.16,
-    0.8,
+  // The main export on a row of its own at the back; its members, then the
+  // other exports, in rows as wide as makes the disc smallest.
+  const cells = new Map<Place, Cell>();
+  const cell = (p: Place, shape: InsideShape) => {
+    const c = cellOf(inside, p, shape);
+    cells.set(p, c);
+    return c;
+  };
+  const head = main ? [cell(main, shapeOf(main))] : [];
+  const body = [
+    ...members.map((p) => cell(p, "member")),
+    ...others.map((p) => cell(p, shapeOf(p))),
+  ];
+  const keys = inside.holds.filter((h) => h.kind === "key");
+  const keyRow = keys.map((h) => ({
+    h,
+    half: Math.max(0.2, nameWidth(h.name, NAME_SIZE.key) / 2 + 0.1),
+  }));
+  // A key's name stands over it (`KEY_NAME_RISE`): the row starts far
+  // enough in front that the name clears what is behind it on the window.
+  const keyH = nameHeight("k", NAME_SIZE.key);
+  const keyIn = (KEY_NAME_RISE * UP.y + keyH / 2) / UP.z + 0.08;
+  const keyDepth = keys.length ? keyIn + 0.25 : 0;
+  const state = inside.holds.filter((h) => h.kind === "state");
+  const stateDepth = state.length ? 0.3 : 0;
+  let best: { places: LaidPlace[]; radius: number; front: number } | null =
+    null;
+  const widest = Math.max(
+    0.6,
+    ...[...cells.values()].map((c) => c.left + c.right),
   );
-  const radius =
-    !main && others.length <= 1 ? 0.7 : Math.max(1.2, middle + 0.7);
-  const places: LaidPlace[] = [];
-  if (main)
-    places.push({ place: main, x: 0, z: 0, shape: shapeOf(main), ring: 0.62 });
-  around(members.length, inner).forEach(([x, z], i) =>
-    places.push({ place: members[i], x, z, shape: "member", ring: 0.3 }),
-  );
-  // Others on the middle ring; with no main export, a single one in the middle.
-  if (!main && others.length === 1)
-    places.push({
-      place: others[0],
-      x: 0,
-      z: 0,
-      shape: shapeOf(others[0]),
-      ring: 0.3,
-    });
-  else
-    around(
-      others.length,
-      main ? middle : middle * 0.7,
-      -Math.PI / 2 + 0.3,
-    ).forEach(([x, z], i) =>
-      places.push({
-        place: others[i],
-        x,
-        z,
-        shape: shapeOf(others[i]),
-        ring: 0.26,
-      }),
-    );
-  // Types and re-exports on the back of the rim.
+  const total = body.reduce((w, c) => w + c.left + c.right, 0);
+  const keysWidth = keyRow.reduce((w, k) => w + 2 * k.half, 0);
+  for (let k = 0; k <= 12; k++) {
+    const width = Math.max(widest, keysWidth) + ((total - widest) * k) / 12;
+    const places: LaidPlace[] = [];
+    const rows = [...(head.length ? [head] : []), ...rowsOf(body, width)];
+    const end = placeRows(rows, 0, places);
+    // Centre it all in depth, the holdings' rows in front included.
+    const depth = end.z + keyDepth + stateDepth;
+    for (const p of places) p.z -= depth / 2;
+    const front = end.z - depth / 2;
+    let radius = enclosing(places, cells);
+    const corner = (x: number, z: number) =>
+      (radius = Math.max(radius, Math.hypot(x, z)));
+    corner(keysWidth / 2, front + keyDepth);
+    corner(state.length * 0.08, front + keyDepth + stateDepth);
+    if (!best || radius < best.radius - 1e-6) best = { places, radius, front };
+  }
+  const radius = Math.max(0.7, best!.radius + 0.1);
+  const places = best!.places;
+  // Types and re-exports, small and unnamed, on the back of the rim.
   rim.forEach((p, i) => {
     const a = -Math.PI + (Math.PI * (i + 1)) / (rim.length + 1);
     places.push({
       place: p,
-      x: Math.cos(a) * (radius - 0.25),
-      z: Math.sin(a) * (radius - 0.25),
+      x: Math.cos(a) * (radius + 0.2),
+      z: Math.sin(a) * (radius + 0.2),
       shape: shapeOf(p),
       ring: 0.14,
     });
   });
 
-  // What it holds: an arc at the front, keys first.
-  const holdList = [
-    ...inside.holds.filter((h) => h.kind === "key"),
-    ...inside.holds.filter((h) => h.kind === "state"),
-  ];
+  // What it holds: its stored keys in a row in front, a lock on the key it
+  // is named after; its state in a row in front of them.
   const holds: LaidHolding[] = [];
-  const span = Math.min(Math.PI * 0.8, holdList.length * 0.16);
-  holdList.forEach((h, i) => {
-    const a =
-      Math.PI / 2 +
-      (holdList.length > 1 ? (i / (holdList.length - 1) - 0.5) * span : 0);
+  let x = -keysWidth / 2;
+  const keyZ = best!.front + keyIn;
+  for (const k of keyRow) {
+    x += k.half;
+    holds.push({ kind: "key", name: k.h.name, x, z: keyZ });
+    x += k.half;
+  }
+  state.forEach((h, i) =>
     holds.push({
-      kind: h.kind,
+      kind: "state",
       name: h.name,
-      x: Math.cos(a) * (radius + 0.35),
-      z: Math.sin(a) * (radius + 0.35),
-    });
-  });
+      x: (i - (state.length - 1) / 2) * 0.16,
+      z: best!.front + keyDepth + stateDepth * 0.6,
+    }),
+  );
   for (const l of inside.holds.filter((h) => h.kind === "lock")) {
     const key = holds.find((h) => h.kind === "key" && h.name === l.detail);
     holds.push({
       kind: "lock",
       name: l.name,
       x: key?.x ?? 0,
-      z: key?.z ?? radius + 0.35,
+      z: key?.z ?? radius,
     });
   }
 
@@ -203,6 +415,100 @@ export function layInside(inside: PartInside): InsideLayout {
   return { radius, places, holds, sites };
 }
 
+/** How high a stored key's name stands over it (m). */
+export const KEY_NAME_RISE = 0.26;
+
+/** The margin of the disc around what it holds (m). */
+export const DISC_MARGIN = 0.4;
+
+/** Where the title stands: over the back of the rim. */
+export const titleAt = (radius: number) => ({
+  y: 0.25,
+  z: -(radius + DISC_MARGIN) - 0.1,
+});
+
+/** A box a name takes, from the disc's centre: its middle, half its width, its height (m). */
+export interface NameBox {
+  /** The place it names or lists the steps of, if any. */
+  of: string | null;
+  x: number;
+  y: number;
+  z: number;
+  halfWidth: number;
+  height: number;
+}
+
+/**
+ * The boxes of the names on an open disc, grown as seen from where it is
+ * framed: the title and its path, each place's name and step list, and the
+ * stored keys'. What the camera must keep on the window (`openFrame.ts`).
+ */
+export function nameBoxes(
+  lay: InsideLayout,
+  title: { label: string; path: string },
+): NameBox[] {
+  const out: NameBox[] = [];
+  const t = titleAt(lay.radius);
+  const titleW = nameWidth(title.label, NAME_SIZE.title);
+  out.push({
+    of: null,
+    x: 0,
+    ...t,
+    halfWidth: titleW / 2,
+    height: nameHeight("T", NAME_SIZE.title),
+  });
+  if (title.path) {
+    const w = nameWidth(title.path, NAME_SIZE.path);
+    out.push({
+      of: null,
+      x: titleW / 2 + 0.25 + w / 2,
+      ...t,
+      halfWidth: w / 2,
+      height: nameHeight("T", NAME_SIZE.path),
+    });
+  }
+  for (const n of insideNames(lay)) {
+    if (n.kind === "state") continue;
+    const p = n.place ? lay.places.find((x) => x.place.id === n.place) : null;
+    if (n.kind === "key") {
+      const h = lay.holds.find((x) => `hold:${x.kind}:${x.name}` === n.key);
+      if (h)
+        out.push({
+          of: null,
+          x: h.x,
+          y: KEY_NAME_RISE,
+          z: h.z,
+          halfWidth: nameWidth(n.text, NAME_SIZE.key) / 2,
+          height: nameHeight(n.text, NAME_SIZE.key),
+        });
+      continue;
+    }
+    if (!p) continue;
+    if (n.kind === "steps") {
+      const b = stepsBox(p.shape, p.place.name, n.text);
+      out.push({
+        of: p.place.id,
+        x: p.x + b.x,
+        y: 0,
+        z: p.z + b.z,
+        halfWidth: b.halfWidth,
+        height: b.height,
+      });
+      continue;
+    }
+    const size = placeNameSize(p.shape);
+    out.push({
+      of: p.place.id,
+      x: p.x,
+      y: nameRise(p.shape),
+      z: p.z,
+      halfWidth: nameWidth(n.text, size) / 2,
+      height: nameHeight(n.text, size),
+    });
+  }
+  return out;
+}
+
 /** How far the camera is from an open disc after "Open up" (m). */
 export const OPEN_UP_DISTANCE = Math.hypot(5.2, 6.4);
 
@@ -223,11 +529,11 @@ export interface InsideName {
  * The names on an open disc, by rank. Every export that does something and
  * every member is named from where "Open up" puts the camera, and wins over
  * everything else on the disc: a step's name never takes a member's place.
- * Under a place, the names of the steps it reported so far (`lit`), one to
- * a line; a step not reported has no name (its mark says it is there). The
+ * Beside a place, the names of the steps it can report, one to a line
+ * (`stepList`); the reported ones are lit where it is drawn. The
  * stored keys are named from the same distance; state only close in.
  */
-export function insideNames(lay: InsideLayout, lit: Set<string>): InsideName[] {
+export function insideNames(lay: InsideLayout): InsideName[] {
   // As far as an opened part is framed whole (`scene/openFrame.ts`), names
   // on its far side included; farther, they are too small to read anyway.
   const far = OPEN_UP_DISTANCE * 2.5;
@@ -242,17 +548,17 @@ export function insideNames(lay: InsideLayout, lit: Set<string>): InsideName[] {
       priority: p.shape === "class" ? 62 : p.shape === "member" ? 60 : 59,
       far,
     });
-    const steps = lay.sites
-      .filter((s) => s.place === p.place.id && lit.has(s.id))
-      .map((s) => s.step);
-    const names = [...new Set(steps)];
-    if (names.length)
+    const steps = [
+      ...new Set(
+        lay.sites.filter((s) => s.place === p.place.id).map((s) => s.step),
+      ),
+    ];
+    if (steps.length)
       out.push({
         key: `${p.place.id}|steps`,
         place: p.place.id,
         kind: "steps",
-        // One to a line: a list stays within its place's width.
-        text: names.join("\n"),
+        text: stepList(steps, null),
         priority: 52,
         far,
       });

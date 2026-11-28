@@ -108,10 +108,12 @@ describe("what a click lights", () => {
 });
 
 describe("a part opened up", () => {
-  test("the session manager: AuthClient in the middle, its 11 members around it", () => {
+  test("the session manager: AuthClient at the back, its 11 members in rows before it", () => {
     const lay = layInside(inside.parts[SM]);
-    const main = lay.places.find((p) => p.x === 0 && p.z === 0)!;
+    const main = lay.places.find((p) => p.shape === "class")!;
     expect(main.place.name).toBe("AuthClient");
+    for (const m of lay.places.filter((p) => p.shape === "member"))
+      expect(m.z).toBeGreaterThan(main.z);
     expect(lay.places.filter((p) => p.shape === "member")).toHaveLength(11);
     expect(
       lay.holds
@@ -183,8 +185,7 @@ describe("names on an open disc", () => {
     const { insideNames, OPEN_UP_DISTANCE } =
       await import("../model/insideLayout.ts");
     const lay = layInside(inside.parts[SM]);
-    const lit = new Set(doneBy(done, SM, END).hits.flatMap((h) => h.sites));
-    const names = insideNames(lay, lit);
+    const names = insideNames(lay);
     const members = lay.places.filter((p) => p.shape === "member");
     const steps = names.filter((n) => n.kind === "steps");
     expect(steps.length).toBeGreaterThan(0);
@@ -199,18 +200,13 @@ describe("names on an open disc", () => {
     for (const s of steps) expect(s.priority).toBeLessThan(lowest);
   });
 
-  test("a step not reported has no name; a reported one is under its place", async () => {
+  test("each place lists every step it can report, beside it", async () => {
     const { insideNames } = await import("../model/insideLayout.ts");
     const lay = layInside(inside.parts[SM]);
-    expect(insideNames(lay, new Set()).some((n) => n.kind === "steps")).toBe(
-      false,
-    );
-    const fetch = lay.sites.find((s) => s.step === "token.fetch")!;
-    const n = insideNames(lay, new Set([fetch.id])).find(
-      (x) => x.kind === "steps",
+    const n = insideNames(lay).find(
+      (x) => x.kind === "steps" && x.place === "AuthClient.fetchAccessToken",
     )!;
-    expect(n.place).toBe("AuthClient.fetchAccessToken");
-    expect(n.text).toBe("token.fetch");
+    expect(n.text.split("\n").map((l) => l.trim())).toContain("token.fetch");
   });
 });
 

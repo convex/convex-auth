@@ -12,9 +12,9 @@ import {
 } from "three";
 import { currentState, usePlayback, world, type Selection } from "../store.ts";
 import { frameHome, type Rect } from "./homeFrame.ts";
-import { discCentre, discRadius } from "./Inside.tsx";
+import { discCentre, discRadius, pathOf } from "./Inside.tsx";
 import { frameOpen, openDirection, type FitName } from "./openFrame.ts";
-import { insideNames, layInside } from "../model/insideLayout.ts";
+import { layInside, nameBoxes } from "../model/insideLayout.ts";
 import { insideOf } from "../insides.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 
@@ -140,44 +140,13 @@ const STORY_HEADING = new Vector3(0, 0, 1);
 function openNames(id: string, centre: Vector3): FitName[] {
   const inside = insideOf(id);
   if (!inside) return [];
-  const lay = layInside(inside);
-  const GROW = 1.8;
-  const EM = 0.58;
-  const out: FitName[] = [];
-  const shown = new Set(lay.sites.map((s) => s.id));
-  for (const n of insideNames(lay, shown)) {
-    if (n.kind === "state") continue;
-    const place = n.place
-      ? lay.places.find((p) => p.place.id === n.place)
-      : null;
-    const hold = n.place
-      ? null
-      : lay.holds.find((h) => `hold:${h.kind}:${h.name}` === n.key);
-    const x = place?.x ?? hold?.x ?? 0;
-    const z = place?.z ?? hold?.z ?? 0;
-    const lines = n.text.split("\n");
-    const size =
-      n.kind === "steps"
-        ? 0.058
-        : n.kind === "key"
-          ? 0.075
-          : place?.shape === "member"
-            ? 0.085
-            : place?.shape === "class"
-              ? 0.17
-              : 0.11;
-    const wide = Math.max(...lines.map((l) => l.length)) * size * EM * GROW;
-    out.push({
-      at: centre.clone().add(new Vector3(x, 0.3, z)),
-      halfWidth: wide / 2,
-      // Steps hang down from under their place; other names stand over it.
-      rise:
-        n.kind === "steps"
-          ? -lines.length * size * 1.3 * GROW
-          : size * 1.3 * GROW,
-    });
-  }
-  return out;
+  const label = world.index.part.get(id)?.label ?? id;
+  return nameBoxes(layInside(inside), { label, path: pathOf(id) }).map((b) => ({
+    // A name stands on its middle: from half its height down, up.
+    at: centre.clone().add(new Vector3(b.x, b.y, b.z)),
+    halfWidth: b.halfWidth,
+    rise: b.height / 2,
+  }));
 }
 
 /** A docked card's width and gap, beside the column while a story runs. */
