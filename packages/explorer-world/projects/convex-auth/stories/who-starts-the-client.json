@@ -62,7 +62,9 @@
         }
       },
       "look": {
-        "part": "storageKey:__convexAuthJWT*"
+        "part": "module:browser/sessionManager",
+        "open": true,
+        "inside": "__convexAuthJWT, __convexAuthRefreshToken"
       }
     },
     {

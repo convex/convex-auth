@@ -18,12 +18,14 @@ import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AdditiveBlending,
+  type Group,
   Color,
   type Mesh,
   type MeshBasicMaterial,
   Vector3,
 } from "three";
 import { doneBy } from "../model/done.ts";
+import { allLines, playByPlayOf } from "../model/playByPlay.ts";
 import {
   insideNames,
   layInside,
@@ -50,6 +52,8 @@ const LIFT = 1.1;
 const FLASH = 1.4;
 /** The size of the names of the steps a place reported (m). */
 const STEP_SIZE = 0.058;
+/** How long an opening disc takes to grow to its size (s). */
+const OPENING = 0.45;
 /** The margin of the disc around what it holds (m). */
 const MARGIN = 0.6;
 
@@ -161,6 +165,26 @@ export function Inside() {
   return open ? <OpenPart key={open} id={open} /> : null;
 }
 
+/**
+ * A step name clicked on an open disc: time goes to that step's report by
+ * this part (the last one by the playhead, else the first), and holds; its
+ * line is lit in the list. The part stays selected and open.
+ */
+function goToStep(part: string, step: string) {
+  const s = usePlayback.getState();
+  const lines = allLines(playByPlayOf(world)).filter(
+    (l) => l.step === step && l.reporter === part,
+  );
+  const line =
+    lines.filter((l) => l.at <= s.time + 1e-6).at(-1) ?? lines[0] ?? null;
+  if (!line) return;
+  s.setTime(line.at + 0.02);
+  s.pause();
+  usePlayback.setState({
+    listTo: { line: line.id, section: line.section, seq: Date.now() },
+  });
+}
+
 /** The open part was opened on purpose and is kept open (`openRule.ts`). */
 const keptOpen = () => {
   const s = usePlayback.getState();
@@ -211,8 +235,19 @@ function OpenPart({ id }: { id: string }) {
       place: s.place,
       lit: lit.has(s.id),
     }));
+  // It opens as a move, not a cut: the disc grows out of its stem.
+  const stage = useRef<Group>(null);
+  const born = useRef<number | null>(null);
+  useFrame(({ clock }) => {
+    const g = stage.current;
+    if (!g) return;
+    born.current ??= clock.elapsedTime;
+    const k = Math.min(1, (clock.elapsedTime - born.current) / OPENING);
+    const e = 1 - (1 - k) ** 3;
+    g.scale.setScalar(0.05 + 0.95 * e);
+  });
   return (
-    <group position={at}>
+    <group position={at} ref={stage} scale={0.05}>
       {/* The stem from the part to its disc, and the disc. */}
       <mesh position={[0, (top.y - at.y) / 2, 0]} raycast={() => null}>
         <cylinderGeometry args={[0.025, 0.025, at.y - top.y, 6]} />
@@ -223,7 +258,14 @@ function OpenPart({ id }: { id: string }) {
           toneMapped={false}
         />
       </mesh>
-      <mesh rotation-x={-Math.PI / 2} raycast={() => null}>
+      <mesh
+        rotation-x={-Math.PI / 2}
+        // The disc takes the clicks and the pointer on it: nothing behind
+        // it is hit through it, and a click on its empty surface does
+        // nothing.
+        onClick={(e) => e.stopPropagation()}
+        onPointerMove={(e) => e.stopPropagation()}
+      >
         <circleGeometry args={[lay.radius + MARGIN, 64]} />
         <meshBasicMaterial
           color={new Color(color).multiplyScalar(0.12)}
@@ -347,6 +389,10 @@ function PlaceShape({
           z={laid.ring + 0.12}
           size={STEP_SIZE}
           color="#ffd98a"
+          onPick={(i) => {
+            const step = steps.text.split("\n")[i];
+            if (step) goToStep(part, step);
+          }}
         />
       )}
     </group>
@@ -361,9 +407,12 @@ function PlaceName({
   size,
   color,
   top = false,
+  onPick,
 }: {
   name: string;
   entry: InsideName;
+  /** A click on its line `i` (of its text's lines). */
+  onPick?: (i: number) => void;
   y: number;
   z?: number;
   /** Hang from its top line rather than stand on its middle. */
@@ -383,7 +432,25 @@ function PlaceName({
     over: true,
   });
   return (
-    <group ref={group} position={[0, y, z]}>
+    <group
+      ref={group}
+      position={[0, y, z]}
+      onClick={
+        onPick &&
+        ((e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation();
+          if (isDrag(e)) return;
+          // Which line: where the hit is down the text's box.
+          const mesh = e.object as Mesh;
+          const box = mesh.geometry.boundingBox;
+          if (!box) return;
+          const local = mesh.worldToLocal(e.point.clone());
+          const lines = entry.text.split("\n").length;
+          const down = (box.max.y - local.y) / (box.max.y - box.min.y || 1);
+          onPick(Math.min(lines - 1, Math.max(0, Math.floor(down * lines))));
+        })
+      }
+    >
       <KeepSize distance={5} max={1.8}>
         <Billboard>
           <Label

@@ -14,7 +14,8 @@ import {
   withToken,
 } from "./live.ts";
 import { nextStop, previousStop } from "./model/playback.ts";
-import { lineStop, playByPlayOf } from "./model/playByPlay.ts";
+import { allLines, lineStop, playByPlayOf } from "./model/playByPlay.ts";
+import { selectionKeepsOpened } from "./scene/openRule.ts";
 import type { World } from "./model/world.ts";
 import { prepareProject, PROJECTS, worldFromEvents } from "./project.ts";
 import { reportProblem } from "./problems.ts";
@@ -195,6 +196,24 @@ export const framedPart = (s: {
 }): string | null =>
   s.framed ?? (s.openedOn && s.open === s.openedOn ? s.openedOn : null);
 
+/**
+ * The parts a selection is about: a part itself; for an operation or a run,
+ * the parts its lines in the play-by-play are about and that reported them.
+ */
+function partsOfSelection(sel: Selection): string[] {
+  if (sel.type === "part") return [sel.id];
+  if (sel.type !== "op" && sel.type !== "run") return [];
+  const key = JSON.stringify(sel);
+  return allLines(playByPlayOf(world))
+    .filter(
+      (l) =>
+        JSON.stringify(l.target) === key ||
+        (sel.type === "op" && l.op === sel.id) ||
+        (sel.type === "run" && l.inRun === sel.id),
+    )
+    .flatMap((l) => [...l.parts, ...(l.reporter ? [l.reporter] : [])]);
+}
+
 const clamp = (t: number) => Math.min(Math.max(t, 0), world.timeline.duration);
 
 export const usePlayback = create<PlaybackStore>((set, get) => ({
@@ -272,7 +291,8 @@ export const usePlayback = create<PlaybackStore>((set, get) => ({
         : {
             selected,
             detail: false,
-            ...(selected?.type === "part" && selected.id === s.openedOn
+            ...(s.openedOn &&
+            selectionKeepsOpened(selected, s.openedOn, partsOfSelection)
               ? {}
               : { openedOn: null, openedArrived: false }),
           },

@@ -1241,7 +1241,7 @@ button {
 }
 .story .status.missing,
 .story .checks .missing {
-  color: var(--warn, #f5b14c);
+  color: var(--warn);
 }
 .story .status.waiting,
 .story .checks .waiting {
@@ -1363,6 +1363,18 @@ button {
 }
 .story .camera .go {
   margin-left: auto;
+  padding: 1px 8px;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.story .left {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--warn);
+}
+.story .left button {
+  margin-left: 6px;
   padding: 1px 8px;
   color: var(--text);
   border: 1px solid var(--line);

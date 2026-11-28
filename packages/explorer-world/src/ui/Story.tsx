@@ -4,10 +4,9 @@
  * Next, "Play to next" and Exit. Keys: `]` next, `[` back, `p` play to next.
  *
  * On Next or Back, time goes to the stop's line and holds; the list shows
- * the line; the stop's thing is selected, opened up if the stop says so,
- * and the camera goes to frame it. That is the one place a story moves the
- * camera: the viewer asked to be taken there. Exit leaves time, selection
- * and camera where they are.
+ * the line; the stop's thing is selected, opened up if it has an inside,
+ * and the camera goes to frame it, unless it is already open (`show`).
+ * Exit leaves time, selection and camera where they are.
  *
  * A story that starts with a press has a button that presses that control;
  * it binds to the lines of that press as they arrive. Until a stop's line
@@ -27,6 +26,7 @@ import {
   type Holds,
   type Story as StoryOf,
 } from "../model/story.ts";
+import { discRadius } from "../scene/Inside.tsx";
 import { project, usePlayback, world } from "../store.ts";
 
 interface StoryState {
@@ -44,6 +44,10 @@ interface StoryState {
    * stays wherever the viewer put it, through the whole story. Remembered.
    */
   camera: boolean;
+  /** The part the shown stop opened up, while the story shows it. */
+  staged: string | null;
+  /** The shown stop is about something other than the part open, and the camera did not go. */
+  elsewhere: boolean;
 }
 
 const CAMERA_KEY = "explorer.story.camera";
@@ -73,6 +77,8 @@ export const useStory = create<StoryState>(() => ({
   skip: 0,
   pending: null,
   camera: readCamera(),
+  staged: null,
+  elsewhere: false,
 }));
 
 /** The part a look names: `prefix*` is the first of the line's parts that starts so. */
@@ -91,8 +97,13 @@ let listSeq = 0;
 
 /**
  * Shows a bound stop: time at its line, held; the line in the list; its
- * thing selected; and, with `camera`, the camera framing it (opening a part
- * up takes the camera to it, so without `camera` it is only selected).
+ * thing selected. Next, Back and arrival by "play to next" all show a stop
+ * so:
+ * - in the part already open: nothing closes, the camera stays;
+ * - elsewhere, with `camera`: the camera takes the viewer there (a part
+ *   with an inside always opens up, from the story's one direction);
+ * - elsewhere, without `camera`: the stage is left as it is, and the
+ *   caption says the stop is elsewhere and offers "Go there".
  */
 function show(b: BoundStop, camera: boolean) {
   const t = stopTime(b);
@@ -102,13 +113,23 @@ function show(b: BoundStop, camera: boolean) {
   s.pause();
   const look = b.stop.look;
   const part = look ? lookPart(look.part, b) : null;
-  if (part) {
-    s.select({ type: "part", id: part });
-    if (camera) {
-      if (look?.open) s.openUp(part, true);
+  const target = part ? { type: "part" as const, id: part } : b.line.target;
+  const opens = part !== null && (look?.open || discRadius(part) > 0);
+  const here = part !== null && part === s.openedOn;
+  const elsewhere = !here && s.openedOn !== null && !camera;
+  if (here) useStory.setState({ staged: part, elsewhere: false });
+  else if (elsewhere) useStory.setState({ elsewhere: true });
+  else {
+    if (target) s.select(target);
+    if (camera && part) {
+      if (opens) s.openUp(part, true);
       else s.flyTo({ type: "part", id: part });
     }
-  } else if (b.line.target) s.select(b.line.target);
+    useStory.setState({
+      staged: camera && opens ? part : null,
+      elsewhere: false,
+    });
+  }
   usePlayback.setState({
     listTo: { line: b.line.id, section: b.line.section, seq: ++listSeq },
   });
@@ -120,7 +141,9 @@ let holdAt: number | null = null;
 const MARK: Record<Holds, string> = { holds: "✓", missing: "!", waiting: "…" };
 
 export function Story() {
-  const { menu, story, at, skip, pending, camera } = useStory();
+  const { menu, story, at, skip, pending, camera, staged, elsewhere } =
+    useStory();
+  const openedOn = usePlayback((s) => s.openedOn);
   usePlayback((s) => s.version);
   const controls = useControls();
   const sections = playByPlayOf(world);
@@ -152,8 +175,8 @@ export function Story() {
     }
   }, [bound, pending]);
 
-  // "Play to next": hold at the next stop's line, and show it there (the
-  // camera stays where it is: the viewer asked to watch, not to be taken).
+  // "Play to next": hold at the next stop's line, and show it there as Next
+  // would (in the part already open, the camera stays).
   useEffect(
     () =>
       usePlayback.subscribe((s) => {
@@ -173,7 +196,7 @@ export function Story() {
         );
         if (b && next !== undefined && next >= 0) {
           useStory.setState({ at: next });
-          show(b.stops[next], false);
+          show(b.stops[next], st.camera);
         } else {
           s.pause();
           s.setTime(until);
@@ -296,7 +319,13 @@ export function Story() {
           className="close"
           onClick={() => {
             holdAt = null;
-            useStory.setState({ story: null, at: -1, pending: null });
+            useStory.setState({
+              story: null,
+              at: -1,
+              pending: null,
+              staged: null,
+              elsewhere: false,
+            });
           }}
           title="Exit the story; the world stays as it is"
         >
@@ -365,6 +394,24 @@ export function Story() {
           )}
         </>
       ) : null}
+      {b?.line && elsewhere && (
+        <p className="left">
+          This stop is about another part; the view is left as it is.
+        </p>
+      )}
+      {b?.line && !elsewhere && staged && openedOn !== staged && (
+        <p className="left">
+          You have left this stop's view.{" "}
+          <button
+            onClick={(e) => {
+              e.currentTarget.blur();
+              show(b, true);
+            }}
+          >
+            Back to this stop
+          </button>
+        </p>
+      )}
       <div className="camera">
         <label title="Whether Next and Back take the camera to the stop">
           <input
@@ -377,7 +424,7 @@ export function Story() {
           />
           Camera follows the story
         </label>
-        {!camera && b?.line && (
+        {(!camera || elsewhere) && b?.line && (
           <button
             className="go"
             onClick={(e) => {

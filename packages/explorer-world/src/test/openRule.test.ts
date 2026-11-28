@@ -3,7 +3,12 @@
  * open through small moves, and is let go when moved clearly away from.
  */
 import { describe, expect, test } from "vitest";
-import { chooseOpen, KEEP_OPEN, type Opened } from "../scene/openRule.ts";
+import {
+  chooseOpen,
+  KEEP_OPEN,
+  selectionKeepsOpened,
+  type Opened,
+} from "../scene/openRule.ts";
 
 const reach = { selected: 16, near: 8 };
 const at = (session: number, storage = 30) => [
@@ -77,5 +82,27 @@ describe("with nothing opened on purpose", () => {
   test("else the nearest within reach", () => {
     expect(chooseOpen(at(7, 5), null, null, reach).open).toBe("storage");
     expect(chooseOpen(at(9, 12), null, null, reach).open).toBeNull();
+  });
+});
+
+describe("a selection made while a part is opened on purpose", () => {
+  const partsOf = (s: { id: string }) =>
+    ({
+      session: ["session"],
+      init: ["session", "storage"],
+      signIn: ["page", "server"],
+    })[s.id] ?? [];
+  test("keeps it open when it is the part or inside it", () => {
+    expect(selectionKeepsOpened({ id: "session" }, "session", partsOf)).toBe(
+      true,
+    );
+    // An operation the part took part in: a click on its step names.
+    expect(selectionKeepsOpened({ id: "init" }, "session", partsOf)).toBe(true);
+  });
+  test("closes it for anything outside it, or nothing", () => {
+    expect(selectionKeepsOpened({ id: "signIn" }, "session", partsOf)).toBe(
+      false,
+    );
+    expect(selectionKeepsOpened(null, "session", partsOf)).toBe(false);
   });
 });

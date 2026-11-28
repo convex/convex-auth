@@ -81,3 +81,17 @@ export function chooseOpen(
     left: Boolean(opened && mine && opened.arrived),
   };
 }
+
+/**
+ * Whether a new selection keeps a part opened on purpose open: it is the
+ * part, or something inside it (an operation, a run or a step it took part
+ * in: `partsOf` gives the parts a selection is about). Anything else closes
+ * it.
+ */
+export function selectionKeepsOpened<S>(
+  selection: S | null,
+  opened: string,
+  partsOf: (s: S) => string[],
+): boolean {
+  return selection !== null && partsOf(selection).includes(opened);
+}
