@@ -27,6 +27,7 @@ import { isDrag } from "./clicks.ts";
 import { presence } from "./Groups.tsx";
 import { highlightOf } from "./highlight.ts";
 import { linkColor, nounOfPart, partOf } from "./look.ts";
+import { focusKey, partShade } from "./focus.ts";
 import { TONE_COLORS } from "./palette.ts";
 
 const SIDES: Record<Profile, number> = { round: 20, hex: 6, square: 4, tri: 3 };
@@ -189,7 +190,7 @@ function ShapeInstances({ items }: { items: Placement[] }) {
     // Rewrite colors only when something they depend on changed, or while a
     // part runs (it pulses).
     const busy = items.some((p) => state.active.has(p.id));
-    const key = `${state.time}|${JSON.stringify(selected)}`;
+    const key = `${state.time}|${JSON.stringify(selected)}|${focusKey()}`;
     if (!busy && key === last.current && b.instanceColor) return;
     last.current = key;
     const pulse = 0.8 + 0.2 * Math.sin(clock.elapsedTime * 6);
@@ -199,23 +200,30 @@ function ShapeInstances({ items }: { items: Placement[] }) {
       const linkKind = h.linked.get(p.id);
       const related = covered || linkKind !== undefined;
       // A part of a group whose code has taken no part recedes.
+      // Under focus on an open part, the rest recede (`focus.ts`).
+      const shade = active ? 1 : partShade(p.id);
       const dim =
         (any && !related && !active ? 0.35 : 1) *
-        (active || related ? 1 : presence(p.id, state.time));
+        (active || related ? 1 : presence(p.id, state.time)) *
+        shade;
       c.copy(base[i]).multiplyScalar(0.22 * dim);
       b.setColorAt(i, c);
+      // A lit core keeps its colour: its brightest channel stays at or
+      // under 1, so the bloom spreads it and nothing clips to white.
       if (active) {
-        c.set(
-          active.tone === "normal"
-            ? base[i]
-            : new Color(TONE_COLORS[active.tone]),
-        )
-          .lerp(white, 0.25)
-          .multiplyScalar(4 * pulse);
-      } else if (covered && !h.island) c.copy(white).multiplyScalar(2.6);
+        lit(
+          c.set(
+            active.tone === "normal"
+              ? base[i]
+              : new Color(TONE_COLORS[active.tone]),
+          ),
+          0.2,
+          0.95 * pulse,
+        );
+      } else if (covered && !h.island) lit(c.copy(base[i]), 0.45, 0.85);
       else if (covered)
-        c.copy(base[i]).multiplyScalar(shape === "vault" ? 0.6 : 1.4);
-      else if (linkKind) c.set(linkColor(linkKind)).multiplyScalar(2.2);
+        c.copy(base[i]).multiplyScalar(shape === "vault" ? 0.6 : 1.1);
+      else if (linkKind) lit(c.set(linkColor(linkKind)), 0, 0.8 * shade);
       else
         c.copy(base[i]).multiplyScalar(
           (shape === "vault" ? 0.35 : 0.9) *
@@ -274,6 +282,16 @@ function ShapeInstances({ items }: { items: Placement[] }) {
       </instancedMesh>
     </>
   );
+}
+
+/**
+ * Lightens `c` toward white by `whiten` and scales it so its brightest
+ * channel is `peak`: as bright as asked, in its own colour.
+ */
+function lit(c: Color, whiten: number, peak: number): Color {
+  c.lerp(white, whiten);
+  const most = Math.max(c.r, c.g, c.b, 1e-3);
+  return c.multiplyScalar(peak / most);
 }
 
 function hash(s: string): number {

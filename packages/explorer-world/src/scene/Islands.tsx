@@ -21,6 +21,7 @@ import {
 } from "three";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
+import { atPeak, islandShade } from "./focus.ts";
 import { highlightOf } from "./highlight.ts";
 import { nounOfPart, partOf, placementOf } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
@@ -149,15 +150,19 @@ export function Islands() {
       const tone = alarmed.get(i.id);
       c.copy(base[k]);
       if (tone) c.lerp(new Color(tone), Math.min(1, g));
+      // Under focus on an open part, the islands it is not on recede.
       const dim =
-        selected && !h.covered.has(i.id) && !h.linked.has(i.id) ? 0.45 : 1;
+        (selected && !h.covered.has(i.id) && !h.linked.has(i.id) ? 0.45 : 1) *
+        islandShade(i.id);
+      // Lit, a rim brightens toward its colour's peak rather than past
+      // it: times 2 or 3, a colour clips to white.
       rims.current!.setColorAt(
         k,
-        c.clone().multiplyScalar((1.4 + g * 2.5) * dim),
+        atPeak(c.clone(), Math.min(1, 0.75 + g * 0.3)).multiplyScalar(dim),
       );
       walls.current!.setColorAt(
         k,
-        c.clone().multiplyScalar((0.5 + g * 3.5) * dim),
+        atPeak(c.clone(), Math.min(0.9, 0.35 + g * 0.45)).multiplyScalar(dim),
       );
     });
     rims.current!.instanceColor!.needsUpdate = true;

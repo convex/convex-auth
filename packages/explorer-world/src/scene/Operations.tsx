@@ -29,11 +29,13 @@ import { loadName, type OpLoad, type OpPath } from "../model/operations.ts";
 import type { Cargo } from "../model/recording.ts";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
+import { atPeak } from "./focus.ts";
 import { anchorPosition } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { CargoMesh, cargoLook, heldPlace } from "./Travellers.tsx";
 
 /** Shown seconds an operation stays at its last place before it fades. */
+const WHITE = new Color("#ffffff");
 const LINGER = 0.6;
 /** The body's radius as a fraction of its distance to the camera. */
 const ON_SCREEN = 0.011;
@@ -165,7 +167,9 @@ function Operation({ op }: { op: OpPath }) {
         const mat = m.material as MeshBasicMaterial;
         mat.opacity = (m === core.current ? 1 : 0.28) * fade;
         mat.color.copy(now);
-        if (m === core.current) mat.color.multiplyScalar(3);
+        // The brightest thing in view, in its own colour: lightened, at
+        // full strength, never past it (times 3 clipped to white).
+        if (m === core.current) atPeak(mat.color.lerp(WHITE, 0.3), 1);
       }
     // The way it came: the last stretch of its path, fading behind it.
     const l = line.current;
@@ -224,11 +228,7 @@ function Operation({ op }: { op: OpPath }) {
       >
         <mesh ref={core}>
           <sphereGeometry args={[1, 24, 16]} />
-          <meshBasicMaterial
-            color={color.clone().multiplyScalar(3)}
-            toneMapped={false}
-            transparent
-          />
+          <meshBasicMaterial color={color} toneMapped={false} transparent />
         </mesh>
         <mesh ref={halo}>
           <sphereGeometry args={[2.2, 24, 16]} />

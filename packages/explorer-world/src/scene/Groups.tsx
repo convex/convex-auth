@@ -35,7 +35,8 @@ import type { Cluster, IslandPlacement } from "../layout/types.ts";
 import { takenPart, type TakenPart } from "../model/takenPart.ts";
 import type { Timeline } from "../model/schedule.ts";
 import { currentState, hover, world } from "../store.ts";
-import { KeepSize, Label } from "./Label.tsx";
+import { focusKey, groupShade, partShade, shaded } from "./focus.ts";
+import { KeepSize, Label, NEAR } from "./Label.tsx";
 import { useDeclutter } from "./Labels.tsx";
 import { HEIGHT, partOf, placementOf } from "./look.ts";
 
@@ -176,14 +177,16 @@ export function Groups() {
     }
     if (best !== near) setNear(best);
     const t = currentState().time;
-    const key = list.map(({ c }) => standingOf(c.id, t)).join();
+    const key = `${list.map(({ c }) => standingOf(c.id, t)).join()}|${focusKey()}`;
     if (key === last.current.key) return;
     last.current.key = key;
     list.forEach(({ i, c }, k) => {
       const look = LOOK[standingOf(c.id, t)];
-      col.set(i.color).multiplyScalar(look.ground);
+      // Another group than the open part's recedes: a flat, faint rim.
+      const shade = groupShade(`${i.id}|${c.id}`);
+      col.set(i.color).multiplyScalar(look.ground * (0.5 + 0.5 * shade));
       grounds.current!.setColorAt(k, col);
-      col.set(i.color).multiplyScalar(look.rim);
+      col.set(i.color).multiplyScalar(look.rim * shade * shade);
       rims.current!.setColorAt(k, col);
     });
     for (const mesh of [grounds, rims])
@@ -242,8 +245,8 @@ export function Groups() {
 // Sizes on the window: a group's name about 22 px from 12 m to 80 m, a
 // member's about 18 px and a hook's about 14 px from 8 m out; nearer, they
 // grow a little.
-const GROUP_GROW = { distance: 12, max: 7 };
-const MEMBER_GROW = { distance: 8, max: 3 };
+const GROUP_GROW = { distance: 12, max: 7, near: NEAR };
+const MEMBER_GROW = { distance: 8, max: 3, near: NEAR };
 
 function GroupNames({
   island,
@@ -260,7 +263,7 @@ function GroupNames({
 }) {
   const text = groupName(c);
   const size = 0.25;
-  const { ref: color, standing } = useStanding(c.id);
+  const { ref: color, standing } = useStanding(c.id, `${island.id}|${c.id}`);
   // Off when the whole region around is in view: the district's own name
   // is enough from there.
   const group = useDeclutter(`group:${island.id}|${c.id}`, {
@@ -290,7 +293,11 @@ function GroupNames({
     <>
       {/* Over the middle of its own disc: it reads as that disc's name. */}
       <group ref={group} position={[x, y + 2.6, z]}>
-        <KeepSize distance={GROUP_GROW.distance} max={GROUP_GROW.max}>
+        <KeepSize
+          distance={GROUP_GROW.distance}
+          max={GROUP_GROW.max}
+          near={GROUP_GROW.near}
+        >
           <Billboard>
             <Label
               ref={color}
@@ -385,7 +392,11 @@ function MemberName({
     <group position={[x, y + h, z]}>
       <group ref={place}>
         <group ref={group}>
-          <KeepSize distance={MEMBER_GROW.distance} max={MEMBER_GROW.max}>
+          <KeepSize
+            distance={MEMBER_GROW.distance}
+            max={MEMBER_GROW.max}
+            near={MEMBER_GROW.near}
+          >
             <Billboard>
               <Label
                 ref={color}
@@ -413,7 +424,7 @@ type Colored = { color: unknown; sync?: () => void } | null;
  * Keeps a group's name in the colour of where it stands now, and gives the
  * standing for its priority: a group that took part wins a crowded spot.
  */
-function useStanding(id: string) {
+function useStanding(id: string, key: string) {
   const ref = useRef<Colored>(null);
   const [standing, setStanding] = useState<Standing>(() =>
     standingOf(id, currentState().time),
@@ -424,7 +435,7 @@ function useStanding(id: string) {
     if (now !== standing) setStanding(now);
     const t = ref.current;
     if (!t) return;
-    const c = LOOK[now].name;
+    const c = shaded(LOOK[now].name, groupShade(key));
     if (c === last.current) return;
     last.current = c;
     t.color = c;
@@ -441,7 +452,10 @@ function usePartColor(id: string) {
     const t = ref.current;
     if (!t) return;
     const k = presence(id, currentState().time);
-    const c = k >= 1 ? "#ffffff" : k > RECEDE ? "#b8c7e8" : "#7484a6";
+    const c = shaded(
+      k >= 1 ? "#ffffff" : k > RECEDE ? "#b8c7e8" : "#7484a6",
+      partShade(id),
+    );
     if (c === last.current) return;
     last.current = c;
     t.color = c;

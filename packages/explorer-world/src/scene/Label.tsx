@@ -72,16 +72,43 @@ export function Label({
   );
 }
 
+/**
+ * Close in, a name of the map is at most this many times its nominal size
+ * on the window: it never balloons across the view.
+ */
+export const NEAR = 1.4;
+
+/** How a name keeps its size on the window (see {@link keptScale}). */
+export interface Grow {
+  /** The distance at which it has its nominal size. */
+  distance: number;
+  /** The largest factor it grows by, far out. */
+  max: number;
+  /**
+   * Close in, the most it may be on the window, as a factor of its nominal
+   * size there: nearer, it shrinks rather than balloon. None by default.
+   */
+  near?: number;
+}
+
+/** The scale of a name kept at a readable size, seen from `d`. */
+export function keptScale(d: number, grow: Grow): number {
+  const k = d / grow.distance;
+  return Math.min(grow.max, Math.max(1, k), (grow.near ?? Infinity) * k);
+}
+
 /** Grows its children with camera distance, like `keepSize` on a label. */
 export function KeepSize({
   children,
   distance,
   max,
+  near,
   position,
 }: {
   children: ReactNode;
   distance: number;
   max: number;
+  near?: number;
   position?: [number, number, number];
 }) {
   const group = useRef<Group>(null);
@@ -90,7 +117,7 @@ export function KeepSize({
     if (!g) return;
     g.getWorldPosition(world);
     g.scale.setScalar(
-      Math.min(max, Math.max(1, camera.position.distanceTo(world) / distance)),
+      keptScale(camera.position.distanceTo(world), { distance, max, near }),
     );
   });
   return (

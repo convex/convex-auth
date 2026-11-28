@@ -29,6 +29,7 @@ import type { PageState } from "../model/recording.ts";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { Lod } from "./Lod.tsx";
+import { atPeak, focus } from "./focus.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 import { STATE_COLORS, TONE_COLORS } from "./palette.ts";
 
@@ -155,7 +156,7 @@ function LoadSweep({ id, times }: { id: string; times: number[] }) {
   const mat = useMemo(
     () =>
       new MeshBasicMaterial({
-        color: new Color("#dfe6ff").multiplyScalar(1.8),
+        color: new Color("#dfe6ff"),
         toneMapped: false,
         transparent: true,
         depthWrite: false,
@@ -216,7 +217,7 @@ function KeyPulse({ id, times }: { id: string; times: number[] }) {
       <mesh ref={ring} visible={false} raycast={() => null}>
         <ringGeometry args={[0.9, 1, 48]} />
         <meshBasicMaterial
-          color={new Color("#dfe6ff").multiplyScalar(1.6)}
+          color="#dfe6ff"
           toneMapped={false}
           transparent
           depthWrite={false}
@@ -265,7 +266,7 @@ function StateShape({ id }: { id: string }) {
         const e = 1 - Math.pow(1 - k, 2);
         m.scale.setScalar(p.radius + (big - p.radius) * e);
         const mat = m.material as MeshBasicMaterial;
-        mat.color.set(STATE_COLORS[at!.state]).multiplyScalar(2);
+        atPeak(mat.color.set(STATE_COLORS[at!.state]), 1);
         mat.opacity = 0.9 * (1 - k);
       }
     }
@@ -394,9 +395,18 @@ const HALO_FADE = STEP_FADE;
 /** A halo's radius as a fraction of its distance to the camera, at least. */
 export const HALO_ON_SCREEN = 0.03;
 
+/**
+ * A halo's radius as a fraction of its distance to the camera, at most:
+ * close in, it stays a ring around the part, never a slab across the view.
+ */
+export const HALO_MOST_ON_SCREEN = 0.09;
+
 /** A halo's radius around a part of `radius`, seen from `distance`. */
 export const haloRadius = (radius: number, distance: number) =>
-  Math.max(radius * 1.6, distance * HALO_ON_SCREEN);
+  Math.min(
+    Math.max(radius * 1.5, distance * HALO_ON_SCREEN),
+    Math.max(radius * 1.1, distance * HALO_MOST_ON_SCREEN),
+  );
 
 const nextCache = new WeakMap<ClientStep[], (ClientStep | undefined)[]>();
 /** For each step, the next step at another module. */
@@ -496,7 +506,11 @@ export function Halo({
       if (s.start > t) break;
       last = s;
     }
-    const on = (actingModules(steps, t).on.get(part) ?? 0) * quiet;
+    // The open part shows its steps on its own disc: its halo gives way.
+    const on =
+      (actingModules(steps, t).on.get(part) ?? 0) *
+      quiet *
+      (focus.id === part ? 1 - focus.k : 1);
     g.position.copy(at);
     g.scale.setScalar(haloRadius(p.radius, camera.position.distanceTo(at)));
     const since = last ? t - last.start : 1;
@@ -505,7 +519,7 @@ export function Halo({
       (m.material as MeshBasicMaterial).opacity = opacity;
       m.scale.setScalar(scale);
     };
-    set(disc.current, 0.18 * on);
+    set(disc.current, 0.07 * on);
     set(
       ring.current,
       0.9 * on,
@@ -517,8 +531,8 @@ export function Halo({
     const now = last?.tone === "error" ? failed : color;
     for (const [m, x] of [
       [disc.current, 1],
-      [ring.current, 2],
-      [ripple.current, 1],
+      [ring.current, 1],
+      [ripple.current, 0.8],
     ] as const)
       if (m)
         (m.material as MeshBasicMaterial).color.copy(now).multiplyScalar(x);
@@ -538,9 +552,9 @@ export function Halo({
           />
         </mesh>
         <mesh ref={ring} raycast={() => null}>
-          <ringGeometry args={[0.9, 1, 48]} />
+          <ringGeometry args={[0.95, 1, 64]} />
           <meshBasicMaterial
-            color={color.clone().multiplyScalar(2)}
+            color={color}
             toneMapped={false}
             transparent
             depthWrite={false}

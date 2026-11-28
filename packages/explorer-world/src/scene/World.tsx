@@ -11,7 +11,9 @@ import { Backdrop } from "./Backdrop.tsx";
 import { Browser } from "./Browser.tsx";
 import { CardAnchor } from "./CardAnchor.tsx";
 import { CameraRig } from "./CameraRig.tsx";
+import { FocusClock } from "./focus.ts";
 import { Groups } from "./Groups.tsx";
+import { SelectedMark } from "./Selected.tsx";
 import { Diagnostics, Layer } from "./Diagnostics.tsx";
 import { Inside } from "./Inside.tsx";
 import { Islands } from "./Islands.tsx";
@@ -85,6 +87,7 @@ export function World() {
   return (
     <>
       <Clock />
+      <FocusClock />
       <Backdrop />
       <Layer name="islands">
         <Islands />
@@ -94,6 +97,7 @@ export function World() {
         <Groups />
         <Browser />
         <Inside />
+        <SelectedMark />
       </Layer>
       <Layer name="rows">
         <Rows />
@@ -138,8 +142,10 @@ function Effects() {
         {bloom && (
           <Bloom
             mipmapBlur
-            intensity={0.9}
-            luminanceThreshold={0.55}
+            // A soft glow around what is lit, under the threshold of the
+            // rest: lit things keep their shape and colour.
+            intensity={0.6}
+            luminanceThreshold={0.62}
             luminanceSmoothing={0.3}
             radius={0.75}
           />

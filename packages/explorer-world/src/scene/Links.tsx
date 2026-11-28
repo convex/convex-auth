@@ -12,6 +12,7 @@ import { Line } from "@react-three/drei";
 import { useMemo } from "react";
 import { Color, QuadraticBezierCurve3, Vector3 } from "three";
 import { usePlayback, world } from "../store.ts";
+import { atPeak, useRecede } from "./focus.ts";
 import { highlightOf } from "./highlight.ts";
 import { discCentre, discRadius } from "./Inside.tsx";
 import { callNow } from "./Running.tsx";
@@ -111,6 +112,7 @@ function relations() {
  * run's activations) shows clearly; the others stay quiet.
  */
 function Relations() {
+  const shade = useRecede();
   const all = useMemo(() => {
     const points: Vector3[] = [];
     const colors: Color[] = [];
@@ -138,7 +140,7 @@ function Relations() {
     const [a, b] = acting.split("|");
     const points: Vector3[] = [];
     arc(anchorPosition(a), anchorPosition(b), points, 0.16);
-    const color = new Color("#c9d4ff").multiplyScalar(1.4);
+    const color = new Color("#c9d4ff");
     return { points, colors: points.map(() => color) };
   }, [acting]);
   return (
@@ -147,7 +149,7 @@ function Relations() {
         points={all.points}
         colors={all.colors}
         width={1.2}
-        opacity={AT_REST}
+        opacity={AT_REST * shade}
       />
       {lit && (
         <Segments
@@ -167,7 +169,7 @@ function linkArcs(links: typeof world.graph.links) {
   for (const l of links) {
     const before = points.length;
     arc(anchorPosition(l.from), anchorPosition(l.to), points);
-    const color = new Color(linkColor(l.kind)).multiplyScalar(1.6);
+    const color = atPeak(new Color(linkColor(l.kind)), 1);
     for (let i = before; i < points.length; i++) colors.push(color);
   }
   return { points, colors };
@@ -176,7 +178,7 @@ function linkArcs(links: typeof world.graph.links) {
 function stubs(ids: string[]) {
   const points: Vector3[] = [];
   const colors: Color[] = [];
-  const color = new Color(TONE_COLORS.error).multiplyScalar(1.6);
+  const color = atPeak(new Color(TONE_COLORS.error), 1);
   for (const id of ids) {
     const a = anchorPosition(id);
     points.push(a, a.clone().setY(a.y + 7));
@@ -186,8 +188,16 @@ function stubs(ids: string[]) {
 }
 
 function AllLinks() {
+  const shade = useRecede();
   const { points, colors } = useMemo(() => linkArcs(world.graph.links), []);
-  return <Segments points={points} colors={colors} width={1} opacity={0.35} />;
+  return (
+    <Segments
+      points={points}
+      colors={colors}
+      width={1}
+      opacity={0.35 * shade}
+    />
+  );
 }
 
 function AllUnresolved() {

@@ -25,9 +25,10 @@ import { FOOTPRINT } from "../layout/islands.ts";
 import type { IslandPlacement } from "../layout/types.ts";
 import { currentState, usePlayback, world } from "../store.ts";
 import { CHAR_EM, nameBox, overlapsAny, type Box } from "./declutter.ts";
+import { islandShade, partShade, shaded } from "./focus.ts";
 import { highlightOf } from "./highlight.ts";
 import { actingModules, haloRadius } from "./Browser.tsx";
-import { KeepSize, Label } from "./Label.tsx";
+import { KeepSize, keptScale, Label, NEAR, type Grow } from "./Label.tsx";
 import { Lod } from "./Lod.tsx";
 import { loadMoments, loadWord, type OpPath } from "../model/operations.ts";
 import { loadColor } from "./Operations.tsx";
@@ -43,7 +44,7 @@ export interface Entry {
   lines: number;
   /** Font size in world units. */
   size: number;
-  grow?: { distance: number; max: number };
+  grow?: Grow;
   priority: number;
   /** Hidden when the camera is nearer than this (an island's own name). */
   hideNear?: number;
@@ -135,8 +136,8 @@ export function reachedAt(tl: Timeline): Map<string, number> {
   return out;
 }
 
-const ISLAND_GROW = { distance: 40, max: 3.6 };
-const PART_GROW = { distance: 22, max: 2.6 };
+const ISLAND_GROW = { distance: 40, max: 3.6, near: NEAR };
+const PART_GROW = { distance: 22, max: 2.6, near: NEAR };
 
 function islandLabelSize(i: IslandPlacement) {
   // Every island name reads at the overview; large ones stay modest.
@@ -187,15 +188,33 @@ function IslandLabel({ island }: { island: IslandPlacement }) {
       );
     },
   });
+  // Under focus on an open part, the names of the islands it is not on
+  // recede; those it stands on say where it is.
+  const name = useRef<{ color: unknown; sync?: () => void } | null>(null);
+  const shown = useRef("");
+  useFrame(() => {
+    const t = name.current;
+    if (!t) return;
+    const c = shaded(island.color, islandShade(island.id));
+    if (c === shown.current) return;
+    shown.current = c;
+    t.color = c;
+    t.sync?.();
+  });
   const [x, y, z] = island.position;
   return (
     <group
       ref={group}
       position={[x, y + 2.2 + island.radius * 0.12, z - island.radius * 0.55]}
     >
-      <KeepSize distance={ISLAND_GROW.distance} max={ISLAND_GROW.max}>
+      <KeepSize
+        distance={ISLAND_GROW.distance}
+        max={ISLAND_GROW.max}
+        near={ISLAND_GROW.near}
+      >
         <Billboard>
           <Label
+            ref={name}
             fontSize={size}
             weight="bold"
             color={island.color}
@@ -309,9 +328,7 @@ function Declutter() {
           ]);
         continue;
       }
-      const k = e.grow
-        ? Math.min(e.grow.max, Math.max(1, d / e.grow.distance))
-        : 1;
+      const k = e.grow ? keptScale(d, e.grow) : 1;
       // Its size on screen goes by its depth along the view, not its
       // distance: off the middle of the view, a name is larger than its
       // distance makes it.
@@ -457,7 +474,7 @@ function useActing(): string[] {
  * The name of a module reporting a step: kept at a readable size on the
  * window at any distance, beside its halo (`Browser.tsx`).
  */
-const REPORT_GROW = { distance: 22, max: 1e4 };
+const REPORT_GROW = { distance: 22, max: 1e4, near: NEAR };
 
 function PartLabel({
   id,
@@ -506,12 +523,24 @@ function PartLabel({
     priority: rank === 2 ? 200 : reporting ? 250 : 120,
     beside,
   });
+  // A name of a part not acting now recedes under focus on another.
+  const name = useRef<{ color: unknown; sync?: () => void } | null>(null);
+  const shown = useRef("#ffffff");
+  useFrame(() => {
+    const t = name.current;
+    if (!t || reporting) return;
+    const c = shaded("#ffffff", partShade(id));
+    if (c === shown.current) return;
+    shown.current = c;
+    t.color = c;
+    t.sync?.();
+  });
   if (!p || !part) return null;
   const [x, y, z] = p.position;
   return (
     <group position={[x, y, z]}>
       <group ref={group} position={[0, h, 0]}>
-        <KeepSize distance={grow.distance} max={grow.max}>
+        <KeepSize distance={grow.distance} max={grow.max} near={grow.near}>
           {/* A storage key is named only close in: from afar its mark and
               the body at it are enough. */}
           <Lod
@@ -540,6 +569,7 @@ function PartLabel({
                 </BesideHalo>
               ) : (
                 <Label
+                  ref={name}
                   fontSize={size}
                   color="#ffffff"
                   weight={rank === 2 ? "bold" : "regular"}
@@ -584,7 +614,7 @@ export class Beside {
   constructor(
     readonly at: Vector3,
     readonly radius: number,
-    readonly grow: { distance: number; max: number },
+    readonly grow: Grow,
     readonly chars: number,
     readonly size: number,
   ) {}
@@ -594,7 +624,7 @@ export class Beside {
    */
   offset(camera: Camera, mode = this.mode) {
     const d = camera.position.distanceTo(this.at);
-    const scale = Math.min(this.grow.max, Math.max(1, d / this.grow.distance));
+    const scale = keptScale(d, this.grow);
     const beside = haloRadius(this.radius, d) * 1.15;
     const across = (this.chars * 0.53 * this.size + 0.1) * scale;
     if (mode === "below")
