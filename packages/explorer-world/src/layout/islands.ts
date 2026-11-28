@@ -29,6 +29,7 @@ import type {
   Cluster,
   IslandPlacement,
   Layout,
+  LayoutOptions,
   LayoutStrategy,
   Placement,
   Vec3,
@@ -60,8 +61,27 @@ const ORDER: Record<Shape, number> = {
   beacon: 6,
   island: 8,
 };
-const GAP = 0.55;
-const MARGIN = 1.6;
+/**
+ * Room, in metres. The names of the parts are drawn at a fixed size on the
+ * window, so what gives each part room for its whole name, and for its
+ * disc when it opens up (`Inside.tsx`), is the room between parts.
+ */
+/** Between the loose parts of an island (functions, tables). */
+const GAP = 1.4;
+/** Between the members of a group, so each is named in full at part distance. */
+const MEMBER_GAP = 2.4;
+/** Between a member and the parts below it (a module and its hooks). */
+const BELOW_GAP = 1.1;
+/**
+ * How much of the disc a part opens up to keeps its neighbours away: the
+ * disc floats over the part, so a neighbour's foot may sit under its rim.
+ */
+const DISC_ROOM = 0.85;
+/** Between the groups of an island. */
+const GROUP_GAP = 3;
+/** Between the members of a group and its rim. */
+const GROUP_MARGIN = 1.4;
+const MARGIN = 3;
 /** How high a child island rises above its parent. */
 const PLATEAU = 0.9;
 
@@ -150,8 +170,8 @@ function pack(items: Packed[], gap: number, centered: boolean): Circle[] {
 }
 
 /** Room between the columns of a flow, and between the nodes of a column. */
-const FLOW_GAP = 7;
-const COLUMN_GAP = 3;
+const FLOW_GAP = 12;
+const COLUMN_GAP = 6;
 
 /**
  * Nodes in columns by their `flow`, left to right (+x, toward the
@@ -237,7 +257,11 @@ interface Node {
   layoutChildren?: (origin: Vec3) => void;
 }
 
-export const islandsLayout: LayoutStrategy = (graph, presentation) => {
+export const islandsLayout: LayoutStrategy = (
+  graph,
+  presentation,
+  options: LayoutOptions = {},
+) => {
   const index = indexGraph(graph);
   const look = (p: Part) => kindLook(presentation, p.kind);
   const isIsland = (p: Part) => look(p).shape === "island";
@@ -384,21 +408,24 @@ export const islandsLayout: LayoutStrategy = (graph, presentation) => {
     if (inClientZone(island.id)) weigh(own);
     const footprint = (p: Part) =>
       FOOTPRINT[look(p).shape] * (look(p).size ?? 1) * (heart.get(p.id) ?? 1);
+    /** The room a part keeps: its footprint, or most of the disc it opens to. */
+    const room = (p: Part) =>
+      Math.max(footprint(p), DISC_ROOM * (options.room?.(p.id) ?? 0));
     // A bundle: a member and the members below it.
     const bundle = (p: Part): Node => {
       const below = (kids.get(p.id) ?? []).map(bundle);
       if (!below.length) {
         return {
           id: p.id,
-          r: footprint(p),
+          r: room(p),
           order: ORDER[look(p).shape],
           flow: look(p).flow,
           layoutChildren: (o) => setPart(p, o, island.id, depth),
         };
       }
       const circles = packCircles(
-        [footprint(p), ...below.map((b) => b.r)],
-        GAP * 0.6,
+        [room(p), ...below.map((b) => b.r)],
+        BELOW_GAP,
       );
       return {
         id: p.id,
@@ -480,9 +507,9 @@ export const islandsLayout: LayoutStrategy = (graph, presentation) => {
           .sort((a, b) => a.order - b.order || weightOf(b) - weightOf(a));
         const circles = packCircles(
           inner.map((n) => n.r),
-          GAP * 0.8,
+          MEMBER_GAP,
         );
-        const r = enclosing(circles) + 0.6;
+        const r = enclosing(circles) + GROUP_MARGIN;
         return {
           id: key,
           r,
@@ -549,7 +576,7 @@ export const islandsLayout: LayoutStrategy = (graph, presentation) => {
           : // A district with a heart keeps it at its middle.
             packCircles(
               nodes.map((n) => n.r),
-              GAP,
+              named.length ? GROUP_GAP : GAP,
               Math.PI / 2,
               !nodes.some((n) => heart.has(n.id) || n.weight !== undefined),
             );
@@ -668,7 +695,7 @@ export const islandsLayout: LayoutStrategy = (graph, presentation) => {
           }
         : { r, start: 0, avoid: { angle: towardClients, half: 0.9 } };
     }),
-    3.5,
+    6,
     true,
   );
   ordered.forEach((i, k) =>
@@ -685,7 +712,7 @@ export const islandsLayout: LayoutStrategy = (graph, presentation) => {
   const page = clients.find((i) => i.id === presentation.client);
   const level = (focus ? parts.get(focus)?.position[2] : undefined) ?? 0;
   const clientX =
-    minX - 14 - Math.max(0, ...clients.map((i) => arrange(i, 0).radius));
+    minX - 20 - Math.max(0, ...clients.map((i) => arrange(i, 0).radius));
   if (page) {
     arrange(page, 0).place([clientX, 3, level]);
     // Far enough behind that Home, which frames the page's region, has
@@ -725,7 +752,7 @@ export const islandsLayout: LayoutStrategy = (graph, presentation) => {
   ];
   const externalSpan = outer.reduce((s, o) => s + 2 * o.r + 5, -5);
   let z = -externalSpan / 2;
-  const externalX = maxX + 16 + Math.max(0, ...outer.map((o) => o.r));
+  const externalX = maxX + 20 + Math.max(0, ...outer.map((o) => o.r));
   for (const o of outer) {
     const at: Vec3 = [externalX, 5, z + o.r];
     if (o.part) {

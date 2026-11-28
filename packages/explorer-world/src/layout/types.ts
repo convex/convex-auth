@@ -94,4 +94,14 @@ export interface Layout {
 export type LayoutStrategy = (
   graph: Graph,
   presentation: Presentation,
+  options?: LayoutOptions,
 ) => Layout;
+
+/** What a layout may know besides the graph and the presentation. */
+export interface LayoutOptions {
+  /**
+   * The radius (m) a part needs around its middle beyond its footprint: the
+   * disc its inside opens up to. Its neighbours stand clear of it.
+   */
+  room?: (id: string) => number;
+}

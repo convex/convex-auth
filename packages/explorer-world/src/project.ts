@@ -17,6 +17,7 @@ import {
 } from "./adapters/convexRecording.ts";
 import type { Graph } from "./model/graph.ts";
 import type { ProjectInside } from "./model/inside.ts";
+import { layInside } from "./model/insideLayout.ts";
 import type { Story } from "./model/story.ts";
 import { createWorld, type World } from "./model/world.ts";
 import { PRESETS } from "./presets.ts";
@@ -100,9 +101,16 @@ export function worldFromEvents(
       { ...recording, name },
       { ...presentation, focus },
       same ? previous.layout : undefined,
+      { room: (id) => roomOf(source.inside, id) },
     ),
     relaidOut: !same,
   };
+}
+
+/** The radius of the disc a part's inside opens up to, if it has one. */
+function roomOf(inside: ProjectInside | undefined, id: string): number {
+  const own = inside?.parts[id];
+  return own ? layInside(own).radius : 0;
 }
 
 /** Loads a project with one of its recordings, by name (the first by default). */

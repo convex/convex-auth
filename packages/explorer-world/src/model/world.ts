@@ -1,4 +1,5 @@
 import { LAYOUTS, type Layout } from "../layout/index.ts";
+import type { LayoutOptions } from "../layout/types.ts";
 import type { Presentation } from "../presentation.ts";
 import { indexGraph, type Graph, type GraphIndex } from "./graph.ts";
 import { stateAt, type WorldState } from "./playback.ts";
@@ -27,9 +28,10 @@ export function createWorld(
   recording: Recording,
   presentation: Presentation,
   layout?: Layout,
+  options?: LayoutOptions,
 ): World {
   const index = indexGraph(graph);
-  layout ??= layOut(graph, presentation);
+  layout ??= layOut(graph, presentation, options);
   const timeline = buildTimeline(index, recording, presentation.brackets);
   const stateFields = new Map(
     Object.entries(presentation.tables ?? {}).flatMap(([id, t]) =>
@@ -48,8 +50,12 @@ export function createWorld(
   };
 }
 
-function layOut(graph: Graph, presentation: Presentation): Layout {
+function layOut(
+  graph: Graph,
+  presentation: Presentation,
+  options?: LayoutOptions,
+): Layout {
   const strategy = LAYOUTS[presentation.layout ?? "islands"];
   if (!strategy) throw new Error(`No layout named "${presentation.layout}".`);
-  return strategy(graph, presentation);
+  return strategy(graph, presentation, options);
 }

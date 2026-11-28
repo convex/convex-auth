@@ -285,7 +285,11 @@ frame takes milliseconds; that is not measured here.
   parent is a region with no more specific owner group by their top
   directory instead. A group stands on a ground of its own with a rim, and
   is named by its owner or its directory, or by the project's `groups` in
-  its presentation.
+  its presentation. Names are drawn at a fixed size on the window, so the
+  room between parts is what lets each be named in full close in: the
+  members of a group stand well apart, and a part with an inside keeps most
+  of the disc it opens up to clear of its neighbours (`room` in
+  `LayoutOptions`, from the project's insides).
 - **Groups before parts.** From where a whole district is in view, each of
   its groups has one name and its parts none. Close to one group, looking at
   it, its members are named (by the rest of their name after what the group
