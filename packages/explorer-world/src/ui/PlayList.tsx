@@ -168,10 +168,14 @@ export function PlayList() {
   const newestRef = useRef(newest);
   newestRef.current = newest;
   const selectionKey = selected ? JSON.stringify(selected) : null;
+  // A holding is selected where it is, at the playhead: the list stays on
+  // the section it shows (the lines that set it are marked wherever they are).
+  const opensNothing = selected?.type === "holding";
   useEffect(() => {
     const line = lineRef.current;
-    if (line) setChosen({ section: line.section, under: newestRef.current });
-  }, [selectionKey]);
+    if (line && !opensNothing)
+      setChosen({ section: line.section, under: newestRef.current });
+  }, [selectionKey, opensNothing]);
   // A story's stop shows its line: its section open, the line lit. After the
   // selection's own choice above, so the stop's section wins.
   const listTo = usePlayback((s) => s.listTo);

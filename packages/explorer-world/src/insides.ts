@@ -14,6 +14,7 @@ import {
   type Source,
 } from "./model/holdings.ts";
 import { allLines, playByPlayOf, type PlayLine } from "./model/playByPlay.ts";
+import { placementOf } from "./scene/look.ts";
 import {
   heldSlots,
   layInside,
@@ -99,7 +100,21 @@ export function layoutOf(part: string): InsideLayout | null {
       .map((a) => a.pair.map((r) => r.split("#")) as [string[], string[]])
       .filter(([a, b]) => a[0] === part && b[0] === part)
       .map(([a, b]): [string, string] => [a[1], b[1]]);
-    lay = layInside(inside, slots, pairs);
+    // Which way the parts its holdings are tied to or called by stand.
+    const bearing: Record<string, number> = {};
+    const own = placementOf(part);
+    for (const c of changes) {
+      const other =
+        c.tie && world.index.part.has(c.tie)
+          ? c.tie
+          : c.source.reporter !== part
+            ? c.source.reporter
+            : null;
+      const p = other ? placementOf(other) : null;
+      if (own && p && bearing[c.holding] === undefined)
+        bearing[c.holding] = Math.sign(p.position[0] - own.position[0]);
+    }
+    lay = layInside(inside, slots, pairs, bearing);
   }
   byPart.set(part, lay);
   return lay;

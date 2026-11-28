@@ -527,7 +527,7 @@ function HeldLines({
             transparent
             opacity={0.9}
             depthWrite={false}
-            renderOrder={1}
+            renderOrder={0.5}
             raycast={() => null}
           />
           {l.name && (
@@ -652,7 +652,7 @@ function AgreeMark({
           transparent
           opacity={0.9}
           depthWrite={false}
-          renderOrder={1}
+          renderOrder={0.5}
           raycast={() => null}
         />
       )}

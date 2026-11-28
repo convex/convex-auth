@@ -42,6 +42,8 @@ import {
   placeNameSize,
   SHAPE_SIZE,
   shapeHeight,
+  reserveList,
+  shownSteps,
   stepsBox,
   STEP_MARK,
   stepList,
@@ -536,7 +538,9 @@ function PlaceShape({
   };
   const h = shapeHeight(shape);
   const size = placeNameSize(shape);
-  const shown = took ? stepList(took, now) : null;
+  // The latest of its steps in this operation, under "+n" for the earlier.
+  const listed = took ? shownSteps(took) : null;
+  const shown = listed ? stepList(listed, now) : null;
   return (
     <group position={[laid.x, 0, laid.z]}>
       <mesh position-y={h / 2} scale={acting ? 1.25 : 1} {...handlers}>
@@ -564,13 +568,19 @@ function PlaceShape({
         <StepList
           name={`${part}|${steps.key}`}
           entry={{ ...steps, text: shown, priority: acting ? 98 : 56 }}
-          box={stepsBox(shape, place.name, stepList(all, null))}
-          lines={shown.split("\n").map((text, i) => ({
-            text,
-            color: took[i] === now ? "#ffd166" : "#ffe7b0",
-            bold: took[i] === now,
-            pick: () => goToStep(part, took[i]),
-          }))}
+          box={stepsBox(shape, place.name, reserveList(all))}
+          lines={shown.split("\n").map((text, i) => {
+            const step = listed![i];
+            const more = !took.includes(step);
+            return {
+              text,
+              color: more ? "#8b94b6" : step === now ? "#ffd166" : "#ffe7b0",
+              bold: step === now,
+              pick: () => {
+                if (!more) goToStep(part, step);
+              },
+            };
+          })}
         />
       )}
     </group>

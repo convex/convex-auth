@@ -124,7 +124,7 @@ export const NAME_SIZE = {
   class: 0.17,
   export: 0.11,
   member: 0.095,
-  steps: 0.08,
+  steps: 0.088,
   key: 0.075,
   title: 0.26,
   path: 0.09,
@@ -217,6 +217,30 @@ export const stepList = (steps: string[], now: string | null) =>
     .map((s) => (s === now ? STEP_MARK.now : STEP_MARK.other) + s)
     .join("\n");
 
+/** The most step lines a place shows beside it: the latest ones. */
+export const STEP_LINES = 3;
+
+/**
+ * The steps a place's list shows: the latest `STEP_LINES` of those given,
+ * under a line "+n" that counts the ones before them.
+ */
+export function shownSteps(steps: string[]): string[] {
+  if (steps.length <= STEP_LINES) return steps;
+  return [`+${steps.length - STEP_LINES}`, ...steps.slice(-STEP_LINES)];
+}
+
+/**
+ * The room a place's step list needs, whichever of its steps it shows: as
+ * many lines as `shownSteps` can give, each as wide as its widest step.
+ */
+export function reserveList(steps: string[]): string {
+  if (steps.length === 0) return "";
+  const widest = steps.reduce((a, b) => (b.length > a.length ? b : a));
+  const lines =
+    Math.min(steps.length, STEP_LINES) + (steps.length > STEP_LINES ? 1 : 0);
+  return stepList(Array(lines).fill(widest), null);
+}
+
 /** The ring a place's step marks stand on. */
 const ringOf = (shape: InsideShape) =>
   shape === "class" ? 0.62 : shape === "member" ? 0.3 : 0.26;
@@ -249,7 +273,7 @@ function cellOf(inside: PartInside, place: Place, shape: InsideShape): Cell {
         : NAME_SIZE.export;
   const half = nameWidth(place.name, nameSize) / 2;
   const steps = stepsOf(inside, place.id);
-  const text = stepList(steps, null);
+  const text = reserveList(steps);
   const list = steps.length
     ? ring + STEPS_GAP + nameWidth(text, NAME_SIZE.steps)
     : 0;
@@ -428,6 +452,13 @@ export function layInside(
   inside: PartInside,
   held: HeldSlot[] = [],
   pairs: [string, string][] = [],
+  /**
+   * For a holding tied to or called by a part of the map: which way that
+   * part is across the window (-1 left, 1 right). Of the layouts nearly as
+   * small as the smallest, the one with each such holding furthest toward
+   * its side wins, so its line to the rim crosses no other holding.
+   */
+  bearing: Record<string, number> = {},
 ): InsideLayout {
   const shown = inside.places.filter((p) => !p.part && p.kind !== "all");
   const tops = shown.filter((p) => !p.of);
@@ -487,6 +518,7 @@ export function layInside(
     radius: number;
     front: number;
   };
+  const laidAll: Laid[] = [];
   let best: Laid | null = null;
   const widest = Math.max(
     0.6,
@@ -555,10 +587,20 @@ export function layInside(
           (radius = Math.max(radius, Math.hypot(x, z)));
         corner(keysWidth / 2, front + keyDepth);
         corner(state.length * 0.08, front + keyDepth + stateDepth);
-        if (!best || radius < best.radius - 1e-6)
-          best = { places, held: laidHeld, agree, radius, front };
+        laidAll.push({ places, held: laidHeld, agree, radius, front });
       }
   }
+  const smallest = Math.min(...laidAll.map((l) => l.radius));
+  const toward = (l: Laid) =>
+    l.held.reduce((s, h) => s + (bearing[h.slot.id] ?? 0) * h.x, 0);
+  for (const l of laidAll)
+    if (
+      l.radius <= smallest * 1.03 + 1e-9 &&
+      (!best ||
+        toward(l) > toward(best) + 1e-6 ||
+        (Math.abs(toward(l) - toward(best)) <= 1e-6 && l.radius < best.radius))
+    )
+      best = l;
   const radius = Math.max(0.7, best!.radius + 0.1);
   const places = best!.places;
   const laidHeld = best!.held;
@@ -776,7 +818,13 @@ export function nameBoxes(
     }
     if (!p) continue;
     if (n.kind === "steps") {
-      const b = stepsBox(p.shape, p.place.name, n.text);
+      const b = stepsBox(
+        p.shape,
+        p.place.name,
+        reserveList(
+          n.text.split("\n").map((l) => l.slice(STEP_MARK.other.length)),
+        ),
+      );
       out.push({
         of: p.place.id,
         x: p.x + b.x,

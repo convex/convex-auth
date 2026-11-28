@@ -394,8 +394,11 @@ export function Card() {
       const el = box.current;
       if (!el) return;
       const s = usePlayback.getState();
+      // Docked, not at its point: the framed part's card, and a holding's,
+      // which would stand over the holding's own words on the disc.
       const aside =
-        s.selected?.type === "part" && framedPart(s) === s.selected.id;
+        (s.selected?.type === "part" && framedPart(s) === s.selected.id) ||
+        s.selected?.type === "holding";
       const { x, y } = placeCard({
         W: window.innerWidth,
         H: window.innerHeight,
