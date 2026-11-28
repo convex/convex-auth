@@ -36,7 +36,7 @@ import { takenPart, type TakenPart } from "../model/takenPart.ts";
 import type { Timeline } from "../model/schedule.ts";
 import { currentState, hover, world } from "../store.ts";
 import { focusKey, groupShade, partShade, recede, shaded } from "./focus.ts";
-import { KeepSize, Label, NEAR } from "./Label.tsx";
+import { KeepSize, keptScale, Label, NEAR } from "./Label.tsx";
 import { useDeclutter } from "./Labels.tsx";
 import { HEIGHT, partOf, placementOf, topIsland } from "./look.ts";
 
@@ -283,9 +283,18 @@ function GroupNames({
     hideFar: atHome ? undefined : island.radius * 4 + 20,
     // Close to the group and looking at it, its members' names take over.
     // and while another group's are, the names of quiet groups step back.
+    // It reads as its ring's name only inside its ring: a name wider than
+    // its ring would stand across other rings and names.
     when: () =>
+      fits.current &&
       !openRef.current.open &&
       !(openRef.current.inOther && openRef.current.standing === "quiet"),
+  });
+  const fits = useRef(true);
+  const centre = useMemo(() => new Vector3(...c.center), [c]);
+  useFrame(({ camera }) => {
+    const k = keptScale(camera.position.distanceTo(centre), grow);
+    fits.current = text.length * 0.53 * size * k <= 1.7 * c.radius;
   });
   const openRef = useRef({ open, inOther, standing });
   openRef.current = { open, inOther, standing };
