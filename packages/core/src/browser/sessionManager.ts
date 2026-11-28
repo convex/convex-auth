@@ -12,6 +12,7 @@ import type {
 } from "./ambientSignInClient.ts";
 import { retryOnNetworkError } from "./retry.ts";
 import {
+  clientStepReportsEnabled,
   linkedClientOp,
   pairTokens,
   reportClientStep,
@@ -152,6 +153,24 @@ type RefreshOutcome =
  *
  * It will be `null` on platforms like React Native.
  */
+/**
+ * Which of the page's storage areas `storage` is, for the step reports: the
+ * cross-tab listener hears the events of that area only. Looked up only while
+ * the reports are on, since reading `window.localStorage` can throw.
+ */
+function storageAreaLabel(
+  storage: TokenStorage,
+): "local" | "session" | "other" {
+  try {
+    if (typeof window === "undefined") return "other";
+    if (storage === window.localStorage) return "local";
+    if (storage === window.sessionStorage) return "session";
+  } catch {
+    // A page whose storage is blocked.
+  }
+  return "other";
+}
+
 function domEventTarget(): Pick<
   Window,
   "addEventListener" | "removeEventListener"
@@ -777,7 +796,17 @@ export class AuthClient {
     };
     target.addEventListener("storage", listener);
     this.#storageListener = listener;
-    reportClientStep(STEPS, "crossTab.listen", {}, op);
+    if (clientStepReportsEnabled()) {
+      reportClientStep(
+        STEPS,
+        "crossTab.listen",
+        {
+          namespace: this.#storage.namespace,
+          area: storageAreaLabel(this.#storage.storage),
+        },
+        op,
+      );
+    }
   }
 
   #notify(op: ClientOp | null): void {

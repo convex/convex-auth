@@ -13435,7 +13435,7 @@
       "from": "module:browser/sessionManager",
       "to": "module:browser/storage",
       "evidence": [
-        { "file": "packages/core/src/browser/sessionManager.ts", "line": 23 }
+        { "file": "packages/core/src/browser/sessionManager.ts", "line": 24 }
       ]
     },
     {
@@ -20341,7 +20341,7 @@
       "kind": "call",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 349
+        "line": 368
       },
       "code": "setup({ client: this, values: this.#ambientValues.forSignIn(id), storage: this.#storage.forSignIn...",
       "reason": "The callee is a parameter, or comes from one, and the walk does not know its argument",
@@ -20351,7 +20351,7 @@
       "kind": "call",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 513
+        "line": 532
       },
       "code": "this.#signOutInternal(op)",
       "reason": "The callee is a value the analysis cannot trace",
@@ -20375,7 +20375,7 @@
       "kind": "call",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 591
+        "line": 610
       },
       "code": "this.#refresh(op)",
       "reason": "The callee is a value the analysis cannot trace",
@@ -20399,7 +20399,7 @@
       "kind": "call",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 810
+        "line": 839
       },
       "code": "listener()",
       "reason": "The callee is a value the analysis cannot trace",
@@ -21192,98 +21192,98 @@
         {
           "name": "SpaAuthApi",
           "kind": "interface",
-          "line": 37,
+          "line": 38,
           "summary": "The refresh and sign-out API for a **SPA** client, where JS holds the refresh token directly."
         },
         {
           "name": "SsrAuthApi",
           "kind": "interface",
-          "line": 50,
+          "line": 51,
           "summary": "The refresh and sign-out API for an **SSR** client, where the refresh token lives in an httpOnly cookie that JS can't read."
         },
         {
           "name": "AuthClientConfig",
           "kind": "type",
-          "line": 94,
+          "line": 95,
           "summary": "Configuration for the AuthClient, discriminated by session `mode`."
         },
         {
           "name": "AuthState",
           "kind": "interface",
-          "line": 99,
+          "line": 100,
           "summary": "Auth state that can be subscribed to via AuthClient.subscribe"
         },
         {
           "name": "INITIAL_AUTH_STATE",
           "kind": "const",
-          "line": 115,
+          "line": 116,
           "summary": "The state a fresh client reports until AuthClient.init has loaded the persisted session."
         },
         {
           "name": "AuthClient",
           "kind": "class",
-          "line": 188,
+          "line": 207,
           "summary": "Framework-agnostic owner of the auth session on the client.",
           "members": [
             {
               "name": "subscribe",
               "kind": "method",
-              "line": 285,
+              "line": 304,
               "summary": "Subscribe to be notified when the AuthState changes."
             },
             {
               "name": "getSnapshot",
               "kind": "method",
-              "line": 293,
+              "line": 312,
               "summary": "Returns the latest AuthState snapshot."
             },
             {
               "name": "getAccessToken",
               "kind": "method",
-              "line": 296,
+              "line": 315,
               "summary": "The current access token, or null."
             },
-            { "name": "storage", "kind": "accessor", "line": 301 },
+            { "name": "storage", "kind": "accessor", "line": 320 },
             {
               "name": "ambientSignInValues",
               "kind": "method",
-              "line": 319,
+              "line": 338,
               "summary": "A read-only view of the values published under an ambient sign-in's id, for hooks and other bindings to read and subscribe to."
             },
             {
               "name": "init",
               "kind": "method",
-              "line": 374,
+              "line": 393,
               "summary": "Run ambient sign-in onInit callbacks, load any persisted session from storage, and start listening for cross-tab changes (if applicable)."
             },
             {
               "name": "dispose",
               "kind": "method",
-              "line": 445,
+              "line": 464,
               "summary": "Detach a registered cross-tab storage listener, if applicable."
             },
             {
               "name": "setSession",
               "kind": "method",
-              "line": 462,
+              "line": 481,
               "summary": "Adopt the session a method just established."
             },
             {
               "name": "withSignInPending",
               "kind": "method",
-              "line": 492,
+              "line": 511,
               "summary": "Run a sign-in completion while reporting `isLoading`."
             },
             {
               "name": "signOut",
               "kind": "method",
-              "line": 509,
+              "line": 528,
               "summary": "Revoke the current session on the server and clear it locally."
             },
             {
               "name": "fetchAccessToken",
               "kind": "method",
-              "line": 529,
+              "line": 548,
               "summary": "The function handed to Convex's `ConvexProviderWithAuth`."
             }
           ]
@@ -21293,7 +21293,7 @@
         {
           "name": "#storage",
           "kind": "field",
-          "line": 196,
+          "line": 215,
           "class": "AuthClient",
           "readonly": true,
           "private": true
@@ -21301,7 +21301,7 @@
         {
           "name": "#verbose",
           "kind": "field",
-          "line": 197,
+          "line": 216,
           "class": "AuthClient",
           "readonly": true,
           "private": true
@@ -21309,7 +21309,7 @@
         {
           "name": "#lockKey",
           "kind": "field",
-          "line": 198,
+          "line": 217,
           "class": "AuthClient",
           "readonly": true,
           "private": true
@@ -21317,7 +21317,7 @@
         {
           "name": "#initialAccessToken",
           "kind": "field",
-          "line": 199,
+          "line": 218,
           "class": "AuthClient",
           "readonly": true,
           "private": true
@@ -21325,7 +21325,7 @@
         {
           "name": "#mode",
           "kind": "field",
-          "line": 204,
+          "line": 223,
           "class": "AuthClient",
           "readonly": true,
           "private": true,
@@ -21334,14 +21334,14 @@
         {
           "name": "#accessToken",
           "kind": "field",
-          "line": 206,
+          "line": 225,
           "class": "AuthClient",
           "private": true
         },
         {
           "name": "#refreshToken",
           "kind": "field",
-          "line": 211,
+          "line": 230,
           "class": "AuthClient",
           "private": true,
           "summary": "If the client code is running in SSR mode, this value will always be `null`."
@@ -21349,35 +21349,35 @@
         {
           "name": "#isLoading",
           "kind": "field",
-          "line": 212,
+          "line": 231,
           "class": "AuthClient",
           "private": true
         },
         {
           "name": "#pendingSignIns",
           "kind": "field",
-          "line": 213,
+          "line": 232,
           "class": "AuthClient",
           "private": true
         },
         {
           "name": "#initialized",
           "kind": "field",
-          "line": 214,
+          "line": 233,
           "class": "AuthClient",
           "private": true
         },
         {
           "name": "#snapshot",
           "kind": "field",
-          "line": 216,
+          "line": 235,
           "class": "AuthClient",
           "private": true
         },
         {
           "name": "#listeners",
           "kind": "field",
-          "line": 217,
+          "line": 236,
           "class": "AuthClient",
           "readonly": true,
           "private": true
@@ -21385,14 +21385,14 @@
         {
           "name": "#storageListener",
           "kind": "field",
-          "line": 218,
+          "line": 237,
           "class": "AuthClient",
           "private": true
         },
         {
           "name": "#ambientValues",
           "kind": "field",
-          "line": 312,
+          "line": 331,
           "class": "AuthClient",
           "readonly": true,
           "private": true,
@@ -21401,7 +21401,7 @@
         {
           "name": "#initCallbacks",
           "kind": "field",
-          "line": 324,
+          "line": 343,
           "class": "AuthClient",
           "readonly": true,
           "private": true,
@@ -24017,7 +24017,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 247
+        "line": 266
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24030,7 +24030,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 267
+        "line": 286
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24044,7 +24044,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 382
+        "line": 401
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24057,7 +24057,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 393
+        "line": 412
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24077,7 +24077,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 411
+        "line": 430
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24090,7 +24090,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 446
+        "line": 465
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24103,7 +24103,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 472
+        "line": 491
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24116,7 +24116,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 495
+        "line": 514
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24129,7 +24129,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 501
+        "line": 520
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24142,7 +24142,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 511
+        "line": 530
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24155,7 +24155,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 516
+        "line": 535
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24168,7 +24168,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 520
+        "line": 539
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24181,7 +24181,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 535
+        "line": 554
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24194,7 +24194,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 556
+        "line": 575
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24207,7 +24207,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 558
+        "line": 577
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24220,7 +24220,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 562
+        "line": 581
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24233,7 +24233,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 576
+        "line": 595
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24247,7 +24247,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 587
+        "line": 606
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24260,7 +24260,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 596
+        "line": 615
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24273,7 +24273,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 600
+        "line": 619
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24286,7 +24286,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 748
+        "line": 767
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24299,7 +24299,7 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 764
+        "line": 783
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24312,20 +24312,20 @@
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 780
+        "line": 800
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
       "within": ["AuthClient", "#attachStorageListener"],
       "reportsAs": "module:browser/sessionManager",
-      "detailKeys": []
+      "detailKeys": ["namespace", "area"]
     },
     {
       "step": "state",
       "runsIn": "browser",
       "location": {
         "file": "packages/core/src/browser/sessionManager.ts",
-        "line": 798
+        "line": 827
       },
       "part": "module:browser/sessionManager",
       "export": "AuthClient",
@@ -24765,27 +24765,27 @@
           "evidence": [
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 425
+              "line": 444
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 428
+              "line": 447
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 696
+              "line": 715
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 702
+              "line": 721
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 728
+              "line": 747
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 738
+              "line": 757
             }
           ]
         },
@@ -24796,31 +24796,31 @@
           "evidence": [
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 226
+              "line": 245
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 429
+              "line": 448
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 618
+              "line": 637
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 697
+              "line": 716
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 703
+              "line": 722
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 725
+              "line": 744
             },
             {
               "file": "packages/core/src/browser/sessionManager.ts",
-              "line": 739
+              "line": 758
             }
           ]
         }
@@ -24832,7 +24832,7 @@
           "code": "this.#lockKey",
           "location": {
             "file": "packages/core/src/browser/sessionManager.ts",
-            "line": 557
+            "line": 576
           }
         }
       ]
