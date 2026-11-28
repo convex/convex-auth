@@ -31,7 +31,7 @@ import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { atPeak } from "./focus.ts";
 import { lineEnd } from "./Inside.tsx";
-import { rimMeets } from "./rim.ts";
+import { openDisc, rimMeets } from "./rim.ts";
 import { anchorPosition } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { CargoMesh, cargoLook, heldPlace } from "./Travellers.tsx";
@@ -124,6 +124,12 @@ export function Operations() {
 
 const TRAIL = 48;
 
+/** Whether a point is under the open part's disc, inside its rim. */
+function underDisc(p: Vector3): boolean {
+  const disc = openDisc();
+  return !!disc && Math.hypot(p.x - disc.c.x, p.z - disc.c.z) < disc.r * 0.97;
+}
+
 /** Whether an operation, at path position `along`, rests at the open part. */
 function arrived(op: OpPath, along: number, open: string | null): boolean {
   const j = Math.round(along);
@@ -211,7 +217,9 @@ function Operation({ op }: { op: OpPath }) {
       g.position.copy(at);
       const r = Math.max(LEAST, camera.position.distanceTo(at) * ON_SCREEN);
       g.scale.setScalar(r * (op.unasked ? 0.6 : 1) * (0.6 + 0.4 * fade));
-      g.visible = !arrived(op, along, usePlayback.getState().open);
+      g.visible = !(
+        arrived(op, along, usePlayback.getState().open) || underDisc(at)
+      );
     }
     const now = time >= (op.errorAt ?? Infinity) ? failed : color;
     for (const m of [core.current, halo.current])
