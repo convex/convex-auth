@@ -15,7 +15,7 @@
  */
 import { Line } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef, type ComponentRef } from "react";
+import { useEffect, useMemo, useRef, type ComponentRef } from "react";
 import {
   AdditiveBlending,
   Color,
@@ -31,6 +31,7 @@ import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { atPeak } from "./focus.ts";
 import { lineEnd } from "./Inside.tsx";
+import { rimMeets } from "./rim.ts";
 import { anchorPosition } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { CargoMesh, cargoLook, heldPlace } from "./Travellers.tsx";
@@ -123,6 +124,39 @@ export function Operations() {
 
 const TRAIL = 48;
 
+/** Whether an operation, at path position `along`, rests at the open part. */
+function arrived(op: OpPath, along: number, open: string | null): boolean {
+  const j = Math.round(along);
+  return (
+    open !== null &&
+    Math.abs(along - j) < 1e-3 &&
+    op.points[Math.min(j, op.points.length - 1)].anchor === open
+  );
+}
+
+/**
+ * Whether an operation's way at path position `along` is going into or
+ * coming out of the open part (or resting there, having come in), and the
+ * stop at its other end.
+ */
+function rimMeet(
+  op: OpPath,
+  along: number,
+  open: string | null,
+): { part: string; side: "in" | "out"; other: string } | null {
+  if (!open) return null;
+  const j = Math.min(Math.floor(along), op.points.length - 1);
+  const here = op.points[j].anchor;
+  const next = op.points[j + 1]?.anchor;
+  if (next === open && here !== open)
+    return { part: open, side: "in", other: here };
+  if (here === open && next !== undefined && next !== open)
+    return { part: open, side: "out", other: next };
+  if (here === open && next === undefined && j > 0)
+    return { part: open, side: "in", other: op.points[j - 1].anchor };
+  return null;
+}
+
 function Operation({ op }: { op: OpPath }) {
   const body = useRef<Group>(null);
   const core = useRef<Mesh>(null);
@@ -153,6 +187,8 @@ function Operation({ op }: { op: OpPath }) {
   const flat = useMemo(() => new Float32Array(TRAIL * 3), []);
   const at = useMemo(() => new Vector3(), []);
   const v = useMemo(() => new Vector3(), []);
+  // A way that is no longer drawn meets no rim.
+  useEffect(() => () => void rimMeets.delete(`traveller:${op.id}`), [op.id]);
 
   useFrame(({ camera }) => {
     const { time } = currentState();
@@ -162,11 +198,20 @@ function Operation({ op }: { op: OpPath }) {
     const fade =
       (time > end ? Math.max(0, 1 - (time - end) / LINGER) : 1) * quiet;
     const along = opAt(op, time, positions, at);
+    // Its way into or out of the open part ends at the rim (`lineEnd`):
+    // where it meets the rim is kept, and once it has arrived, what it
+    // does there is the disc's to show, not the map's.
+    const meet = rimMeet(op, along, usePlayback.getState().open);
+    const key = `traveller:${op.id}`;
+    if (meet && fade > 0)
+      rimMeets.set(key, { ...meet, at: at.toArray(), line: "traveller" });
+    else rimMeets.delete(key);
     const g = body.current;
     if (g) {
       g.position.copy(at);
       const r = Math.max(LEAST, camera.position.distanceTo(at) * ON_SCREEN);
       g.scale.setScalar(r * (op.unasked ? 0.6 : 1) * (0.6 + 0.4 * fade));
+      g.visible = !arrived(op, along, usePlayback.getState().open);
     }
     const now = time >= (op.errorAt ?? Infinity) ? failed : color;
     for (const m of [core.current, halo.current])

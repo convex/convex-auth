@@ -14,9 +14,9 @@ import { Color, QuadraticBezierCurve3, Vector3 } from "three";
 import { usePlayback, world } from "../store.ts";
 import { atPeak, useRecede } from "./focus.ts";
 import { highlightOf } from "./highlight.ts";
-import { discCentre, discRadius } from "./Inside.tsx";
 import { callNow } from "./Running.tsx";
 import { lineEnd } from "./Inside.tsx";
+import { rimMeets } from "./rim.ts";
 import { anchorPosition, linkColor, placementOf, topIsland } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { Tag } from "./Tag.tsx";
@@ -28,6 +28,42 @@ const ends = (a: string, b: string): [Vector3, Vector3] => [
   lineEnd(a, anchorPosition(b)),
   lineEnd(b, anchorPosition(a)),
 ];
+
+/**
+ * Keeps where a lit line from `from` to `to` meets the open part's rim, in
+ * `rimMeets` under `<line>:<from>><to>`, if one of its ends is open.
+ */
+function remember(
+  line: "contact" | "link",
+  from: string,
+  to: string,
+  [a, b]: [Vector3, Vector3],
+) {
+  const open = usePlayback.getState().open;
+  const key = `${line}:${from}>${to}`;
+  if (from === open)
+    rimMeets.set(key, {
+      part: from,
+      side: "out",
+      at: a.toArray(),
+      other: to,
+      line,
+    });
+  else if (to === open)
+    rimMeets.set(key, {
+      part: to,
+      side: "in",
+      at: b.toArray(),
+      other: from,
+      line,
+    });
+}
+
+/** Forgets the rim meets of one kind of line, before they are drawn again. */
+function forget(prefix: string) {
+  for (const k of [...rimMeets.keys()])
+    if (k.startsWith(prefix)) rimMeets.delete(k);
+}
 
 /** An arc between two points, as pairs of points for a segments line. */
 function arc(a: Vector3, b: Vector3, out: Vector3[], lift = 0.22) {
@@ -170,12 +206,16 @@ function Relations() {
   );
 }
 
-function linkArcs(links: typeof world.graph.links) {
+/** The arcs of links; `lit` ones keep where they meet the open rim. */
+function linkArcs(links: typeof world.graph.links, lit = false) {
   const points: Vector3[] = [];
   const colors: Color[] = [];
+  if (lit) forget("link:");
   for (const l of links) {
     const before = points.length;
-    arc(...ends(l.from, l.to), points);
+    const both = ends(l.from, l.to);
+    if (lit) remember("link", l.from, l.to, both);
+    arc(...both, points);
     const color = atPeak(new Color(linkColor(l.kind)), 1);
     for (let i = before; i < points.length; i++) colors.push(color);
   }
@@ -196,7 +236,11 @@ function stubs(ids: string[]) {
 
 function AllLinks() {
   const shade = useRecede();
-  const { points, colors } = useMemo(() => linkArcs(world.graph.links), []);
+  const open = usePlayback((s) => s.open);
+  const { points, colors } = useMemo(() => {
+    void open;
+    return linkArcs(world.graph.links);
+  }, [open]);
   return (
     <Segments
       points={points}
@@ -243,20 +287,6 @@ function islandArcs(h: ReturnType<typeof highlightOf>) {
   return { points, colors };
 }
 
-/**
- * Where an arc leaves a part: above it, or from the rim of its disc toward
- * the other end while it is open, so it does not run across its inside.
- */
-function leaveFrom(id: string, toward: Vector3, open: string | null) {
-  const from = anchorPosition(id);
-  if (id !== open) return from;
-  const r = discRadius(id);
-  const c = discCentre(id);
-  const dir = new Vector3(toward.x - c.x, 0, toward.z - c.z);
-  if (dir.lengthSq() < 1e-6) return c;
-  return c.add(dir.normalize().multiplyScalar(r));
-}
-
 /** How a recorded contact is drawn: warm white, fading with age. */
 const CONTACT = new Color("#ffe9c2");
 
@@ -276,11 +306,13 @@ function ContactLinks() {
     void version;
     const points: Vector3[] = [];
     const colors: Color[] = [];
+    forget("contact:");
     for (const c of h.contacts) {
       if (!placementOf(c.from) || !placementOf(c.other)) continue;
       const before = points.length;
-      const end = anchorPosition(c.other);
-      arc(leaveFrom(c.from, end, open), end, points, 0.16);
+      const both = ends(c.from, c.other);
+      remember("contact", c.from, c.other, both);
+      arc(...both, points, 0.16);
       const age = Math.max(0, time - c.last);
       const color = CONTACT.clone().multiplyScalar(0.55 + 1.2 / (1 + age / 6));
       for (let i = before; i < points.length; i++) colors.push(color);
@@ -293,11 +325,12 @@ function ContactLinks() {
 
 function SelectionLinks() {
   const selected = usePlayback((s) => s.selected);
+  const open = usePlayback((s) => s.open);
   const h = highlightOf(selected);
-  const links = useMemo(
-    () => (h.island ? islandArcs(h) : linkArcs(h.links)),
-    [h],
-  );
+  const links = useMemo(() => {
+    void open;
+    return h.island ? islandArcs(h) : linkArcs(h.links, true);
+  }, [h, open]);
   // Stubs rise from the parts the unresolved sites belong to (from the island, for an island).
   const from = useMemo(
     () =>

@@ -61,28 +61,3 @@ export function underOpenDisc(id: string): boolean {
     Math.hypot(p.position[0] - disc.c.x, p.position[2] - disc.c.z) < disc.r
   );
 }
-
-/**
- * Moves `p` out to the rim of `disc` if it is inside it on the ground
- * plan, toward `toward` (or straight out from the middle); keeps its
- * height. Returns whether it moved.
- */
-export function toRim(
-  p: Vector3,
-  disc: { c: Vector3; r: number },
-  toward?: Vector3,
-): boolean {
-  const dx = p.x - disc.c.x;
-  const dz = p.z - disc.c.z;
-  if (dx * dx + dz * dz >= disc.r * disc.r) return false;
-  let ux = toward ? toward.x - disc.c.x : dx;
-  let uz = toward ? toward.z - disc.c.z : dz;
-  const len = Math.hypot(ux, uz);
-  if (len < 1e-6) return false;
-  ux /= len;
-  uz /= len;
-  p.x = disc.c.x + ux * disc.r;
-  p.z = disc.c.z + uz * disc.r;
-  p.y = Math.max(p.y, disc.c.y);
-  return true;
-}
