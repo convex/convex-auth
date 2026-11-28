@@ -6,7 +6,7 @@
 export const BACKGROUND = "#04060c";
 
 /** The floor of the platform: the deployment the islands run on. */
-export const PLATFORM_COLOR = "#8a7dff";
+export const PLATFORM_COLOR = "#ff8a4c";
 
 /** A row being deleted, whatever its table. */
 export const DELETED_COLOR = "#ff3b5c";

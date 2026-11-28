@@ -17,7 +17,7 @@
       "color": "#ffd36b"
     },
     "methodFunction": {
-      "shape": "pillar",
+      "shape": "capsule",
       "noun": "method function",
       "color": "#ffd36b",
       "profileBy": "functionType",
@@ -74,7 +74,7 @@
       "summary": "The Convex backends of the example apps. Each app mounts the components it uses and wires up its sign-in methods."
     },
     "component:auth": {
-      "color": "#3fe0d0",
+      "color": "#ff9f43",
       "summary": "The core: sessions, refresh tokens and the JWTs it signs. It knows no sign-in method."
     },
     "component:authPassword": {
@@ -82,7 +82,7 @@
       "summary": "Stores password hashes by user id and verifies them, rate-limited."
     },
     "component:authUsername": {
-      "color": "#7ee081",
+      "color": "#ff8f7a",
       "summary": "Stores usernames by user id."
     },
     "component:authPassword/rateLimiter": {

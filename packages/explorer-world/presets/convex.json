@@ -1,32 +1,30 @@
 {
   "title": "Convex project",
   "palette": [
-    "#3fe0d0",
-    "#7ee081",
     "#ffb454",
-    "#6aa8ff",
-    "#b48cff",
     "#ff7a45",
-    "#5ad1ff",
-    "#e6d36b",
-    "#ff6fa8",
-    "#9be36b",
-    "#c79bff",
-    "#4fd8a8"
+    "#ffd36b",
+    "#ff5f6d",
+    "#ff9f43",
+    "#f4c27a",
+    "#ff8f7a",
+    "#e8a33c",
+    "#ffc857",
+    "#ff6a3d"
   ],
   "kinds": {
     "region": {
       "shape": "island",
       "noun": "region",
       "zone": "platform",
-      "color": "#8a7dff",
+      "color": "#ff9a5c",
       "size": 1.2
     },
     "app": {
       "shape": "island",
       "noun": "app",
       "zone": "platform",
-      "color": "#b48cff"
+      "color": "#ffb35c"
     },
     "component": {
       "shape": "island",
@@ -55,21 +53,21 @@
       }
     },
     "httpRoute": {
-      "shape": "gate",
+      "shape": "peak",
       "noun": "HTTP route",
       "label": "{method} {path}",
       "color": "#ffd36b"
     },
     "caller": {
-      "shape": "gate",
+      "shape": "tetra",
       "noun": "caller",
       "color": "#9fd0ff",
       "size": 1.4
     },
     "envVar": {
-      "shape": "post",
+      "shape": "tablet",
       "noun": "environment variable",
-      "color": "#9fb6ff"
+      "color": "#ffcf7a"
     },
     "page": {
       "shape": "island",

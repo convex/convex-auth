@@ -26,6 +26,14 @@ export type Shape =
   | "key"
   /** A cookie: a flat disc. */
   | "disc"
+  /** A function of a sign-in method: a capsule. */
+  | "capsule"
+  /** An HTTP route: a pointed arch. */
+  | "peak"
+  /** A caller from outside: a tetrahedron. */
+  | "tetra"
+  /** An environment variable: an upright tablet. */
+  | "tablet"
   | "obelisk"
   | "marker"
   /** A page's sign-in state: drawn by the scene from the state it is in. */

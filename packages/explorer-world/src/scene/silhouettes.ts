@@ -9,10 +9,12 @@
 import {
   BoxGeometry,
   BufferGeometry,
+  CapsuleGeometry,
   ConeGeometry,
   CylinderGeometry,
   OctahedronGeometry,
   SphereGeometry,
+  TetrahedronGeometry,
   TorusGeometry,
 } from "three";
 import type { KindLook, Profile, Shape } from "../presentation.ts";
@@ -104,6 +106,32 @@ export function geometryOf(
         core: new CylinderGeometry(0.7, 0.7, 0.04, 28).translate(0, 0.32, 0),
       };
       break;
+    case "capsule":
+      g = {
+        body: new CapsuleGeometry(0.5, 1.2, 6, 16).translate(0, 1.1, 0),
+        core: new CylinderGeometry(0.5, 0.5, 0.04, 16).translate(0, 0.02, 0),
+      };
+      break;
+    case "peak":
+      g = {
+        body: new TorusGeometry(1.0, 0.16, 6, 2, Math.PI),
+        core: new TorusGeometry(1.0, 0.05, 6, 32)
+          .rotateX(Math.PI / 2)
+          .translate(0, 0.04, 0),
+      };
+      break;
+    case "tetra":
+      g = {
+        body: new TetrahedronGeometry(0.8).translate(0, 0.75, 0),
+        core: new CylinderGeometry(0.55, 0.55, 0.04, 16).translate(0, 0.02, 0),
+      };
+      break;
+    case "tablet":
+      g = {
+        body: new BoxGeometry(0.9, 1.2, 0.14).translate(0, 0.7, 0),
+        core: new BoxGeometry(0.6, 0.06, 0.16).translate(0, 1.36, 0),
+      };
+      break;
     case "beacon":
       g = {
         body: new CylinderGeometry(1.3, 2.3, 8, 8).translate(0, 4, 0),
@@ -136,6 +164,10 @@ export const ICON: Record<Shape, string> = {
   cone: "M12 4l5.5 16h-11z",
   key: "M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM4.6 12a1.4 1.4 0 1 1 2.8 0a1.4 1.4 0 1 1 -2.8 0zM8.5 11h12v2h-1.5v2.5h-2V13h-2v2h-2v-2H8.5z",
   disc: "M3 13a9 3 0 0 1 18 0v2a9 3 0 0 1 -18 0z",
+  capsule: "M9 9a3 3 0 0 1 6 0v8a3 3 0 0 1 -6 0z",
+  peak: "M3 20L12 5l9 15h-3L12 10l-6 10z",
+  tetra: "M12 4l8 15H4z",
+  tablet: "M8 6h8v13H8zM9.5 7.5h5v1h-5z",
   beacon: "M7 21l2-12h6l2 12zM11 2h2v7h-2z",
   marker: "M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z",
   state:
