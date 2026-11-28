@@ -140,6 +140,12 @@ export interface PageItem {
   code?: string;
   /** For a page event: the document finished loading (the recorded `load`). */
   loaded?: true;
+  /**
+   * For a page event: the page left its document (a navigation to a new
+   * document, or the tab closed), and with it what the document's code held
+   * in memory.
+   */
+  newDocument?: true;
   /** For a step of the scenario (a pressed control): whether it starts or ends. */
   scenario?: "start" | "end";
   /** For the start of a step of the scenario: its name, as the scenario gives it. */

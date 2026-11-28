@@ -563,7 +563,12 @@ export function readPageFeed(
             "page",
             sentence[String(e.event)] ?? `${String(e.event)} ${path}`,
             "normal",
-            e.event === "load" && !blank ? { loaded: true } : {},
+            e.event === "load" && !blank
+              ? { loaded: true }
+              : (e.event === "navigated" && e.sameDocument === false) ||
+                  e.event === "close"
+                ? { newDocument: true }
+                : {},
           ),
         );
         break;

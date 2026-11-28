@@ -1,0 +1,531 @@
+{
+  "holders": {
+    "module:browser/sessionManager": [
+      {
+        "id": "session",
+        "name": "the session in memory",
+        "kind": "state",
+        "place": "AuthClient.#snapshot",
+        "sets": [
+          {
+            "step": "state",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "isLoading": true
+            },
+            "value": "loading, tokens {tokens}",
+            "compare": "{tokens}"
+          },
+          {
+            "step": "state",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "isLoading": true
+            },
+            "value": "loading"
+          },
+          {
+            "step": "state",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "isAuthenticated": true
+            },
+            "value": "signed in, tokens {tokens}",
+            "compare": "{tokens}"
+          },
+          {
+            "step": "state",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "isAuthenticated": true
+            },
+            "value": "signed in"
+          },
+          {
+            "step": "state",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "isAuthenticated": false
+            },
+            "value": "signed out, tokens {tokens}",
+            "compare": "{tokens}"
+          },
+          {
+            "step": "state",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "isAuthenticated": false
+            },
+            "value": "signed out"
+          },
+          {
+            "step": "session.set",
+            "reporter": "module:browser/sessionManager",
+            "value": "takes tokens {tokens}, not yet published",
+            "compare": "{tokens}"
+          }
+        ],
+        "lives": "document"
+      },
+      {
+        "id": "listener",
+        "name": "the storage listener",
+        "kind": "listener",
+        "place": "AuthClient.#storageListener",
+        "sets": [
+          {
+            "step": "crossTab.listen",
+            "reporter": "module:browser/sessionManager",
+            "value": "listening",
+            "tie": "store:{area}"
+          },
+          {
+            "step": "dispose",
+            "reporter": "module:browser/sessionManager",
+            "value": "not listening"
+          }
+        ],
+        "through": [
+          {
+            "step": "crossTab.change",
+            "reporter": "module:browser/sessionManager"
+          }
+        ],
+        "lives": "document"
+      },
+      {
+        "id": "jwt",
+        "name": "the stored access token",
+        "kind": "key",
+        "place": "__convexAuthJWT",
+        "sets": [
+          {
+            "step": "storage.read.asked",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT"
+            },
+            "value": "being read"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT",
+              "failed": true
+            },
+            "value": "could not be read"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT",
+              "found": false
+            },
+            "value": "empty",
+            "compare": "none"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT"
+            },
+            "value": "tokens {tokens}",
+            "compare": "{tokens}"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT"
+            },
+            "value": "holds a value"
+          },
+          {
+            "step": "storage.write",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT",
+              "call": null
+            },
+            "value": "tokens {tokens}",
+            "compare": "{tokens}"
+          },
+          {
+            "step": "storage.write",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT"
+            },
+            "value": "being written: tokens {tokens}"
+          },
+          {
+            "step": "storage.write.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT",
+              "failed": true
+            },
+            "value": "could not be written"
+          },
+          {
+            "step": "storage.write.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT"
+            },
+            "value": "tokens {asked.tokens}",
+            "compare": "{asked.tokens}"
+          },
+          {
+            "step": "storage.remove",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT",
+              "call": null
+            },
+            "value": "empty",
+            "compare": "none"
+          },
+          {
+            "step": "storage.remove",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT"
+            },
+            "value": "being removed"
+          },
+          {
+            "step": "storage.remove.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT",
+              "failed": true
+            },
+            "value": "could not be removed"
+          },
+          {
+            "step": "storage.remove.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthJWT"
+            },
+            "value": "empty",
+            "compare": "none"
+          },
+          {
+            "step": "crossTab.change",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "key": "__convexAuthJWT",
+              "cleared": true
+            },
+            "value": "empty, from another tab",
+            "compare": "none"
+          },
+          {
+            "step": "crossTab.change",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "key": "__convexAuthJWT",
+              "cleared": false
+            },
+            "value": "tokens {tokens}, from another tab",
+            "compare": "{tokens}"
+          }
+        ],
+        "calls": [
+          {
+            "asked": {
+              "step": "storage.read.asked",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthJWT"
+              }
+            },
+            "answered": {
+              "step": "storage.read",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthJWT"
+              }
+            },
+            "match": ["call"],
+            "what": "read"
+          },
+          {
+            "asked": {
+              "step": "storage.write",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthJWT"
+              }
+            },
+            "answered": {
+              "step": "storage.write.done",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthJWT"
+              }
+            },
+            "match": ["call"],
+            "what": "write tokens {tokens}"
+          },
+          {
+            "asked": {
+              "step": "storage.remove",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthJWT"
+              }
+            },
+            "answered": {
+              "step": "storage.remove.done",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthJWT"
+              }
+            },
+            "match": ["call"],
+            "what": "remove"
+          }
+        ]
+      },
+      {
+        "id": "refresh",
+        "name": "the stored refresh token",
+        "kind": "key",
+        "place": "__convexAuthRefreshToken",
+        "sets": [
+          {
+            "step": "storage.read.asked",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken"
+            },
+            "value": "being read"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "failed": true
+            },
+            "value": "could not be read"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "found": false
+            },
+            "value": "empty",
+            "compare": "none"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken"
+            },
+            "value": "tokens {tokens}",
+            "compare": "{tokens}"
+          },
+          {
+            "step": "storage.read",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken"
+            },
+            "value": "holds a value"
+          },
+          {
+            "step": "storage.write",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "call": null
+            },
+            "value": "tokens {tokens}",
+            "compare": "{tokens}"
+          },
+          {
+            "step": "storage.write",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken"
+            },
+            "value": "being written: tokens {tokens}"
+          },
+          {
+            "step": "storage.write.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "failed": true
+            },
+            "value": "could not be written"
+          },
+          {
+            "step": "storage.write.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken"
+            },
+            "value": "tokens {asked.tokens}",
+            "compare": "{asked.tokens}"
+          },
+          {
+            "step": "storage.remove",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "call": null
+            },
+            "value": "empty",
+            "compare": "none"
+          },
+          {
+            "step": "storage.remove",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken"
+            },
+            "value": "being removed"
+          },
+          {
+            "step": "storage.remove.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "failed": true
+            },
+            "value": "could not be removed"
+          },
+          {
+            "step": "storage.remove.done",
+            "reporter": "module:browser/storage",
+            "when": {
+              "key": "__convexAuthRefreshToken"
+            },
+            "value": "empty",
+            "compare": "none"
+          },
+          {
+            "step": "crossTab.change",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "cleared": true
+            },
+            "value": "empty, from another tab",
+            "compare": "none"
+          },
+          {
+            "step": "crossTab.change",
+            "reporter": "module:browser/sessionManager",
+            "when": {
+              "key": "__convexAuthRefreshToken",
+              "cleared": false
+            },
+            "value": "tokens {tokens}, from another tab",
+            "compare": "{tokens}"
+          }
+        ],
+        "calls": [
+          {
+            "asked": {
+              "step": "storage.read.asked",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthRefreshToken"
+              }
+            },
+            "answered": {
+              "step": "storage.read",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthRefreshToken"
+              }
+            },
+            "match": ["call"],
+            "what": "read"
+          },
+          {
+            "asked": {
+              "step": "storage.write",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthRefreshToken"
+              }
+            },
+            "answered": {
+              "step": "storage.write.done",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthRefreshToken"
+              }
+            },
+            "match": ["call"],
+            "what": "write tokens {tokens}"
+          },
+          {
+            "asked": {
+              "step": "storage.remove",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthRefreshToken"
+              }
+            },
+            "answered": {
+              "step": "storage.remove.done",
+              "reporter": "module:browser/storage",
+              "when": {
+                "key": "__convexAuthRefreshToken"
+              }
+            },
+            "match": ["call"],
+            "what": "remove"
+          }
+        ]
+      },
+      {
+        "id": "lock",
+        "name": "the refresh lock",
+        "kind": "lock",
+        "place": "__convexAuthRefreshToken",
+        "sets": [
+          {
+            "step": "lock.request",
+            "reporter": "module:browser/sessionManager",
+            "value": "waiting"
+          },
+          {
+            "step": "lock.acquired",
+            "reporter": "module:browser/sessionManager",
+            "value": "held"
+          },
+          {
+            "step": "lock.released",
+            "reporter": "module:browser/sessionManager",
+            "value": "free"
+          }
+        ],
+        "lives": "document"
+      }
+    ]
+  },
+  "agree": [
+    {
+      "name": "memory and the stored access token",
+      "pair": [
+        "module:browser/sessionManager#session",
+        "module:browser/sessionManager#jwt"
+      ]
+    }
+  ]
+}
