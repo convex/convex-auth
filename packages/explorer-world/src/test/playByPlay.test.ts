@@ -351,24 +351,22 @@ describe("the storage calls", () => {
     stepPhrase(phrases, step, { key: "__convexAuthJWT", ...detail });
   test("read a call when it is asked and when storage answers", () => {
     expect(line("storage.read.asked", { call: 1 })).toBe(
-      "asks storage for __convexAuthJWT",
+      "is asked for __convexAuthJWT",
     );
     expect(
       line("storage.read", { call: 1, found: false, tokens: "none" }),
-    ).toBe("storage answers: empty");
+    ).toBe("answers: empty");
     expect(line("storage.read", { call: 1, found: true, tokens: 1 })).toBe(
-      "storage answers: tokens 1",
+      "answers: tokens 1",
     );
     expect(line("storage.write", { call: 2, tokens: 1 })).toBe(
-      "asks storage to keep __convexAuthJWT: tokens 1",
+      "is asked to keep __convexAuthJWT: tokens 1",
     );
-    expect(line("storage.write.done", { call: 2 })).toBe("storage has kept it");
+    expect(line("storage.write.done", { call: 2 })).toBe("has kept it");
     expect(line("storage.remove", { call: 3 })).toBe(
-      "asks storage to remove __convexAuthJWT",
+      "is asked to remove __convexAuthJWT",
     );
-    expect(line("storage.remove.done", { call: 3 })).toBe(
-      "storage has removed it",
-    );
+    expect(line("storage.remove.done", { call: 3 })).toBe("has removed it");
   });
 
   test("keep the old text for a recording made before the calls had numbers", () => {

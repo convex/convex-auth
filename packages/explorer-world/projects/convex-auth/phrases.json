@@ -98,36 +98,36 @@
       { "text": "refreshed: {outcome}" }
     ],
     "retry": "network error, tries again (attempt {attempt})",
-    "storage.read.asked": "asks storage for {key}",
+    "storage.read.asked": "is asked for {key}",
     "storage.read": [
-      { "when": { "failed": true }, "text": "storage could not answer" },
+      { "when": { "failed": true }, "text": "could not answer" },
       {
         "when": { "call": null, "found": false },
         "text": "reads {key}: empty"
       },
       { "when": { "call": null, "tokens": null }, "text": "reads {key}" },
       { "when": { "call": null }, "text": "reads {key}: tokens {tokens}" },
-      { "when": { "found": false }, "text": "storage answers: empty" },
-      { "when": { "tokens": null }, "text": "storage answers: found" },
-      { "text": "storage answers: tokens {tokens}" }
+      { "when": { "found": false }, "text": "answers: empty" },
+      { "when": { "tokens": null }, "text": "answers: found" },
+      { "text": "answers: tokens {tokens}" }
     ],
     "storage.write": [
       { "when": { "call": null, "tokens": null }, "text": "writes {key}" },
       { "when": { "call": null }, "text": "writes {key}: tokens {tokens}" },
-      { "when": { "tokens": null }, "text": "asks storage to keep {key}" },
-      { "text": "asks storage to keep {key}: tokens {tokens}" }
+      { "when": { "tokens": null }, "text": "is asked to keep {key}" },
+      { "text": "is asked to keep {key}: tokens {tokens}" }
     ],
     "storage.write.done": [
-      { "when": { "failed": true }, "text": "storage could not keep it" },
-      { "text": "storage has kept it" }
+      { "when": { "failed": true }, "text": "could not keep it" },
+      { "text": "has kept it" }
     ],
     "storage.remove": [
       { "when": { "call": null }, "text": "removes {key}" },
-      { "text": "asks storage to remove {key}" }
+      { "text": "is asked to remove {key}" }
     ],
     "storage.remove.done": [
-      { "when": { "failed": true }, "text": "storage could not remove it" },
-      { "text": "storage has removed it" }
+      { "when": { "failed": true }, "text": "could not remove it" },
+      { "text": "has removed it" }
     ],
     "signIn.call": "calls {function}",
     "signIn.return": [
