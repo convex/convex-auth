@@ -34,7 +34,7 @@
       "color": "#6aa8ff"
     },
     "hook": {
-      "shape": "shard",
+      "shape": "cone",
       "noun": "hook",
       "placeIn": "library:region:{runsIn}",
       "color": "#9fd0ff",

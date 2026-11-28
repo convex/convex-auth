@@ -6,22 +6,9 @@
  */
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import {
-  BoxGeometry,
-  BufferGeometry,
-  Color,
-  CylinderGeometry,
-  InstancedMesh,
-  Matrix4,
-  OctahedronGeometry,
-  Quaternion,
-  SphereGeometry,
-  TorusGeometry,
-  Vector3,
-} from "three";
+import { Color, InstancedMesh, Matrix4, Quaternion, Vector3 } from "three";
 import { FOOTPRINT } from "../layout/islands.ts";
 import type { Placement } from "../layout/types.ts";
-import type { Profile, Shape } from "../presentation.ts";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { presence } from "./Groups.tsx";
@@ -30,15 +17,7 @@ import { linkColor, nounOfPart, partOf } from "./look.ts";
 import { focusKey, partShade } from "./focus.ts";
 import { openDisc, underOpenDisc } from "./rim.ts";
 import { TONE_COLORS } from "./palette.ts";
-
-const SIDES: Record<Profile, number> = { round: 20, hex: 6, square: 4, tri: 3 };
-
-interface ShapeGeometry {
-  body: BufferGeometry;
-  core: BufferGeometry;
-}
-
-const cache = new Map<string, ShapeGeometry>();
+import { geometryOf } from "./silhouettes.ts";
 
 const firstReports = new WeakMap<object, Map<string, number>>();
 /** When a part first reported a step the client library reported, if it did. */
@@ -51,72 +30,6 @@ function firstReport(id: string): number | undefined {
     firstReports.set(steps, m);
   }
   return m.get(id);
-}
-
-function geometryOf(shape: Shape, profile: Profile | undefined): ShapeGeometry {
-  const key = `${shape}|${profile ?? ""}`;
-  const known = cache.get(key);
-  if (known) return known;
-  let g: ShapeGeometry;
-  switch (shape) {
-    case "pillar": {
-      const n = SIDES[profile ?? "round"];
-      g = {
-        body: new CylinderGeometry(0.58, 0.72, 2.2, n).translate(0, 1.1, 0),
-        core: new CylinderGeometry(0.5, 0.5, 0.12, n).translate(0, 2.26, 0),
-      };
-      if (n === 4) {
-        g.body.rotateY(Math.PI / 4);
-        g.core.rotateY(Math.PI / 4);
-      }
-      break;
-    }
-    case "vault":
-      g = {
-        body: new BoxGeometry(3.6, 0.5, 2.6).translate(0, 0.25, 0),
-        core: new BoxGeometry(3.3, 0.04, 2.3).translate(0, 0.52, 0),
-      };
-      break;
-    case "obelisk":
-      g = {
-        body: new CylinderGeometry(0.18, 0.75, 3.2, 4).translate(0, 1.6, 0),
-        core: new OctahedronGeometry(0.34).translate(0, 3.55, 0),
-      };
-      break;
-    case "gate":
-      g = {
-        body: new TorusGeometry(1.0, 0.16, 8, 24, Math.PI),
-        core: new TorusGeometry(1.0, 0.05, 6, 32)
-          .rotateX(Math.PI / 2)
-          .translate(0, 0.04, 0),
-      };
-      break;
-    case "post":
-      g = {
-        body: new CylinderGeometry(0.08, 0.12, 1.4, 6).translate(0, 0.7, 0),
-        core: new SphereGeometry(0.22, 12, 8).translate(0, 1.5, 0),
-      };
-      break;
-    case "shard":
-      g = {
-        body: new OctahedronGeometry(0.5).scale(1, 1.7, 1).translate(0, 1.4, 0),
-        core: new CylinderGeometry(0.5, 0.5, 0.04, 16).translate(0, 0.02, 0),
-      };
-      break;
-    case "beacon":
-      g = {
-        body: new CylinderGeometry(1.3, 2.3, 8, 8).translate(0, 4, 0),
-        core: new CylinderGeometry(0.22, 0.22, 16, 8).translate(0, 16, 0),
-      };
-      break;
-    default:
-      g = {
-        body: new SphereGeometry(0.45, 12, 8).translate(0, 0.5, 0),
-        core: new CylinderGeometry(0.55, 0.55, 0.04, 16).translate(0, 0.02, 0),
-      };
-  }
-  cache.set(key, g);
-  return g;
 }
 
 export function Parts() {

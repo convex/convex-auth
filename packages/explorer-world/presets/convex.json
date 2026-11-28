@@ -94,7 +94,7 @@
     "store": {
       "shape": "island",
       "noun": "store",
-      "color": "#ffc24a",
+      "color": "#4fd1c5",
       "flow": 2,
       "size": 1.8
     },
@@ -106,15 +106,15 @@
       "flow": 3
     },
     "storageKey": {
-      "shape": "vault",
+      "shape": "key",
       "noun": "storage key",
-      "color": "#ffc24a",
+      "color": "#7fe6d8",
       "size": 0.45
     },
     "cookie": {
-      "shape": "vault",
+      "shape": "disc",
       "noun": "cookie",
-      "color": "#ffc24a",
+      "color": "#8fd8ee",
       "size": 0.45
     },
     "element": {

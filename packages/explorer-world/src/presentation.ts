@@ -20,6 +20,12 @@ export type Shape =
   | "gate"
   | "beacon"
   | "shard"
+  /** A hook: a cone. */
+  | "cone"
+  /** A stored key: a key. */
+  | "key"
+  /** A cookie: a flat disc. */
+  | "disc"
   | "obelisk"
   | "marker"
   /** A page's sign-in state: drawn by the scene from the state it is in. */
