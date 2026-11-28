@@ -159,6 +159,13 @@ export interface OutOfStep {
   values: [string | null, string | null];
   /** Whether they differ; null until both are known. */
   differ: boolean | null;
+  /**
+   * Whether the pair has settled: no call is open on either holding, and
+   * each operation that last set one of them has reported its last step.
+   * Differing and settled is out of step; differing and not settled is
+   * catching up.
+   */
+  settled: boolean;
 }
 
 export interface PartHoldings {
@@ -251,6 +258,12 @@ export function holdingsOf(
   const pagesOf = new Map<string, string[]>();
   const push = <T>(map: Map<string, T[]>, key: string, value: T) =>
     map.set(key, [...(map.get(key) ?? []), value]);
+
+  // When each operation reported its last step.
+  const opEnd = new Map<string, number>();
+  for (const p of items)
+    if (p.item.op && p.item.step)
+      opEnd.set(p.item.op, Math.max(opEnd.get(p.item.op) ?? -Infinity, p.at));
 
   const order = items
     .map((p, i) => ({ p, i }))
@@ -380,10 +393,25 @@ export function holdingsOf(
     };
   };
 
-  const valueOf = (ref: string, page: string, t: number): string | null => {
+  const openAt = (here: string, t: number) =>
+    (calls.get(here) ?? []).filter(
+      (c) => c.asked.at <= t && (c.closedAt === null || c.closedAt > t),
+    );
+
+  /** A pair's holding at `t`: its compared value, and whether it is settled. */
+  const refAt = (ref: string, page: string, t: number) => {
     const [part, id] = ref.split("#");
     const def = table.holders[part]?.find((d) => d.id === id);
-    return def ? holdingAt(at(part, page), def, t).compare : null;
+    if (!def) return { value: null, settled: true };
+    const here = at(part, page);
+    const h = holdingAt(here, def, t);
+    const op = h.setBy?.op;
+    return {
+      value: h.compare,
+      settled:
+        !openAt(here, t).some((c) => c.holding === id) &&
+        (op === undefined || (opEnd.get(op) ?? -Infinity) <= t),
+    };
   };
 
   return {
@@ -402,18 +430,16 @@ export function holdingsOf(
         page: p,
         t,
         holdings: defs.map((d) => holdingAt(here, d, t)),
-        open: (calls.get(here) ?? [])
-          .filter(
-            (c) => c.asked.at <= t && (c.closedAt === null || c.closedAt > t),
-          )
-          .map(({ holding, what, asked }) => ({ holding, what, asked })),
+        open: openAt(here, t).map(({ holding, what, asked }) => ({
+          holding,
+          what,
+          asked,
+        })),
         agree: (table.agree ?? [])
           .filter((a) => a.pair.some((r) => r.startsWith(`${part}#`)))
           .map((a) => {
-            const values: [string | null, string | null] = [
-              valueOf(a.pair[0], p ?? "", t),
-              valueOf(a.pair[1], p ?? "", t),
-            ];
+            const [x, y] = a.pair.map((r) => refAt(r, p ?? "", t));
+            const values: [string | null, string | null] = [x.value, y.value];
             return {
               name: a.name,
               pair: a.pair,
@@ -422,6 +448,7 @@ export function holdingsOf(
                 values[0] === null || values[1] === null
                   ? null
                   : values[0] !== values[1],
+              settled: x.settled && y.settled,
             };
           }),
       };

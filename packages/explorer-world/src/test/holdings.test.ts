@@ -147,6 +147,29 @@ describe("the first-load race", () => {
     expect(valueAt(h, "listener", stopped).tie).toBeNull();
   });
 
+  test("a difference is settled only when no call is open and the operations that set the pair have ended", () => {
+    const { holdings: h } = load(
+      "../../projects/convex-auth/stories/first-load-race/main.ndjson",
+    );
+    const agreeAt = (t: number) => h.at(SM, t).agree[0];
+    // The refresh's new tokens are in storage before memory has them.
+    for (const t of [16.01, 16.3, 16.6]) {
+      expect(agreeAt(t)).toMatchObject({ differ: true, settled: false });
+    }
+    // The race: memory signed out, storage tokens 1, until the reload.
+    for (const t of [33.39, 34, 34.7])
+      expect(agreeAt(t)).toMatchObject({
+        values: ["none", "1"],
+        differ: true,
+        settled: true,
+      });
+    const fix = load(
+      "../../projects/convex-auth/stories/first-load-race/fix-3e952bb.ndjson",
+    ).holdings;
+    for (const t of [31.6, 32.5, 34.6])
+      expect(fix.at(SM, t).agree[0]).toMatchObject({ settled: false });
+  });
+
   test("with 3e952bb, they end the sign-in in step, and the recording too", () => {
     const {
       holdings: h,
