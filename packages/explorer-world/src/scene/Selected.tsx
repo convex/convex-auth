@@ -21,7 +21,8 @@ export function SelectedMark() {
   useFrame(() => {
     const m = mesh.current;
     if (!m) return;
-    const k = focus.id === id ? focus.k : 0;
+    const k =
+      focus.id === id && usePlayback.getState().open === id ? focus.k : 0;
     (m.material as MeshBasicMaterial).opacity = 0.8 * (1 - k);
     m.visible = k < 0.99;
   });

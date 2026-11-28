@@ -1,7 +1,9 @@
 /**
- * Focus on the thing being shown. While a part is open (`open` in the store:
- * opened up on purpose, by a story's stop, or by coming near), what is not
- * it recedes: other parts, other groups' grounds and rims, the links of the
+ * Focus on the thing being shown. While a part is open (`open` and
+ * `openedOn` in the store, kept through small moves and clicks by
+ * `openRule.ts`), or a story's stop shows a part (`useStory` in
+ * `ui/Story.tsx`: the part it opened up, else the part it selected), what
+ * is not it recedes: other parts, other groups' grounds and rims, the links of the
  * map, the names. Receded is dimmer and flatter, not gone, so the viewer
  * still sees where they are. Kept at full strength: the open part and the
  * parts below it (a module's hooks), its group and the islands it stands on
@@ -13,6 +15,7 @@ import { useState } from "react";
 import { Color } from "three";
 import type { Cluster } from "../layout/types.ts";
 import { usePlayback, world } from "../store.ts";
+import { useStory } from "../ui/Story.tsx";
 import { placementOf } from "./look.ts";
 
 /** How long focus takes to come or go (s). */
@@ -105,10 +108,24 @@ export function useRecede(): number {
   islands: [...focus.islands],
 });
 
-/** Eases focus toward the part open now. Mount once, before what reads it. */
+/** The part shown now, if any: the one open, else a story stop's. */
+function subject(): string | null {
+  const s = usePlayback.getState();
+  if (s.open) return s.open;
+  if (s.openedOn) return s.openedOn;
+  const story = useStory.getState();
+  if (!story.story || story.at < 0) return null;
+  if (story.staged) return story.staged;
+  const sel = s.selected;
+  return sel?.type === "part" && placementOf(sel.id)?.shape !== "island"
+    ? sel.id
+    : null;
+}
+
+/** Eases focus toward the part shown now. Mount once, before what reads it. */
 export function FocusClock() {
   useFrame((_, delta) => {
-    const open = usePlayback.getState().open;
+    const open = subject();
     if (open && open !== focus.id) {
       // From one part straight to another: no fade between.
       focus.id = open;
