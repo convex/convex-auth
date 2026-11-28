@@ -1,7 +1,7 @@
 {
   "file": "fix-3e952bb.ndjson",
-  "library": "erquhart/explorer-recorder at b4a8abe9 with 3e952bb cherry-picked onto it locally (never pushed)",
-  "recordedAt": "2026-11-28T18:47:17.387000+00:00",
+  "library": "erquhart/explorer-recorder at 0ce937b3 with 3e952bb cherry-picked onto it locally (never pushed)",
+  "recordedAt": "2026-11-28T20:35:46.223000+00:00",
   "command": "pnpm explorer:live examples/react-username-password, controls pressed in order",
   "controls": [
     "Sign up",

@@ -137,6 +137,16 @@ describe("the first-load race", () => {
     ]);
   });
 
+  test("the listener is tied to the store it listens on, only while listening", () => {
+    const { holdings: h } = load(
+      "../../projects/convex-auth/stories/first-load-race/main.ndjson",
+    );
+    const listening = when(h, "listener", "listening");
+    const stopped = when(h, "listener", "not listening");
+    expect(valueAt(h, "listener", listening).tie).toBe("store:local");
+    expect(valueAt(h, "listener", stopped).tie).toBeNull();
+  });
+
   test("with 3e952bb, they end the sign-in in step, and the recording too", () => {
     const {
       holdings: h,
