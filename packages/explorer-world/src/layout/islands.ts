@@ -241,6 +241,28 @@ function nearRim(radii: number[], first: number): Circle[] {
   return out;
 }
 
+/**
+ * The circles moved so the smallest circle holding them all is centred on
+ * the origin (near enough: a few hundred steps toward the farthest one).
+ */
+function fitted(circles: Circle[]): Circle[] {
+  if (circles.length < 2) return circles;
+  let x = 0;
+  let z = 0;
+  for (let i = 1; i <= 400; i++) {
+    let far = circles[0];
+    let most = -Infinity;
+    for (const c of circles) {
+      const d = Math.hypot(c.x - x, c.z - z) + c.r;
+      if (d > most) [most, far] = [d, c];
+    }
+    // Toward the farthest circle, by less each step.
+    x += (far.x - x) / (i + 1);
+    z += (far.z - z) / (i + 1);
+  }
+  return circles.map((c) => ({ ...c, x: c.x - x, z: c.z - z }));
+}
+
 /** The radius of the smallest circle around the origin holding them all. */
 function enclosing(circles: Circle[]): number {
   return Math.max(0, ...circles.map((c) => Math.hypot(c.x, c.z) + c.r));
@@ -573,12 +595,16 @@ export const islandsLayout: LayoutStrategy = (
           )
         : nodes.some((n) => n.flow !== undefined)
           ? flowColumns(nodes)
-          : // A district with a heart keeps it at its middle.
-            packCircles(
-              nodes.map((n) => n.r),
-              named.length ? GROUP_GAP : GAP,
-              Math.PI / 2,
-              !nodes.some((n) => heart.has(n.id) || n.weight !== undefined),
+          : // A district with a heart packs out from it, then stands in
+            // the smallest circle around what it holds: the heart stays
+            // near its middle, and no side is empty ground.
+            fitted(
+              packCircles(
+                nodes.map((n) => n.r),
+                named.length ? GROUP_GAP : GAP,
+                Math.PI / 2,
+                !nodes.some((n) => heart.has(n.id) || n.weight !== undefined),
+              ),
             );
     // An island's kind can ask for more room than its contents need.
     const radius = Math.max(
