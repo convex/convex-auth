@@ -250,13 +250,40 @@ function laidWidth(group: Group): number | undefined {
   return em;
 }
 
+/**
+ * The boxes over the window that a name of the map never goes under: the
+ * list, the story's caption, the card, the controls row, the time line and
+ * Home. A name that would, or that the window's edge would cut, is not
+ * drawn.
+ */
+const PANELS =
+  ".playlist, .playlist-tab, .story, .card, .controls, .timeline, .camera.panel";
+
+/** The panels' boxes on the canvas (px), with a margin. */
+function panelBoxes(canvas: HTMLCanvasElement): Box[] {
+  const c = canvas.getBoundingClientRect();
+  const m = 6;
+  return [...document.querySelectorAll(PANELS)].flatMap((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return [];
+    return [
+      [
+        r.left - c.left - m,
+        r.top - c.top - m,
+        r.right - c.left + m,
+        r.bottom - c.top + m,
+      ] as Box,
+    ];
+  });
+}
+
 const projected = new Vector3();
 const viewAt = new Vector3();
 const at = new Vector3();
 
 /** Hides labels that would cover more important ones on screen. */
 function Declutter() {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   // For scripted checks: the keys of the names shown now.
   (globalThis as { explorerLabels?: unknown }).explorerLabels = () =>
     [...registry].filter(([, e]) => e.group.visible).map(([k]) => k);
@@ -267,6 +294,7 @@ function Declutter() {
     const fovScale =
       1 / Math.tan((((camera as PerspectiveCamera).fov ?? 42) * Math.PI) / 360);
     const shown: Box[] = [];
+    const panels = panelBoxes(gl.domElement);
     const entries = [...registry.values()].sort(
       (a, b) => b.priority - a.priority,
     );
@@ -312,7 +340,8 @@ function Declutter() {
         continue;
       }
       if (e.beside) {
-        const free = (r: Box) => !overlapsAny(r, shown);
+        const free = (r: Box) =>
+          !overlapsAny(r, shown) && !overlapsAny(r, panels);
         const side = e.beside.rect(camera, size, "side");
         const below = e.beside.rect(camera, size, "below");
         const rect = free(side) ? side : free(below) ? below : null;
@@ -347,7 +376,13 @@ function Declutter() {
         laidWidth(e.group) ?? e.chars * CHAR_EM,
         e.lines,
       );
-      const overlaps = overlapsAny(rect, shown);
+      const overlaps =
+        rect[0] < 0 ||
+        rect[1] < 0 ||
+        rect[2] > size.width ||
+        rect[3] > size.height ||
+        overlapsAny(rect, shown) ||
+        overlapsAny(rect, panels);
       e.group.visible = !overlaps;
       if (!overlaps) shown.push(rect);
     }
