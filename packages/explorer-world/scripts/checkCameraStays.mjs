@@ -143,7 +143,9 @@ try {
   };
   /**
    * The placed things nearest the point looked at that are on the window,
-   * and where each is on it (px).
+   * and where each is on it (px). An island whose ground holds the point is
+   * not one: its centre is far from the point, and moves when what it holds
+   * grows (a region whose page district grows).
    */
   const inView = () =>
     page.evaluate(() => {
@@ -152,6 +154,11 @@ try {
       const t = c.getTarget(cam.position.clone(), false);
       const v = cam.position.clone();
       return [...window.explorerWorld.layout.parts.values()]
+        .filter(
+          (p) =>
+            p.shape !== "island" ||
+            Math.hypot(p.position[0] - t.x, p.position[2] - t.z) > p.radius,
+        )
         .map((p) => ({ id: p.id, d: v.set(...p.position).distanceTo(t) }))
         .sort((a, b) => a.d - b.d)
         .map(({ id }) => id)
