@@ -30,6 +30,7 @@ import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { Lod } from "./Lod.tsx";
 import { atPeak, focus } from "./focus.ts";
+import { underOpenDisc } from "./rim.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 import { STATE_COLORS, TONE_COLORS } from "./palette.ts";
 
@@ -510,9 +511,7 @@ export function Halo({
     const on =
       (actingModules(steps, t).on.get(part) ?? 0) *
       quiet *
-      (focus.id === part && usePlayback.getState().open === part
-        ? 1 - focus.k
-        : 1);
+      (underOpenDisc(part) ? 1 - focus.k : 1);
     g.position.copy(at);
     g.scale.setScalar(haloRadius(p.radius, camera.position.distanceTo(at)));
     const since = last ? t - last.start : 1;

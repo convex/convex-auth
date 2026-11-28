@@ -73,10 +73,10 @@ const MEMBER_GAP = 2.4;
 /** Between a member and the parts below it (a module and its hooks). */
 const BELOW_GAP = 1.1;
 /**
- * How much of the disc a part opens up to keeps its neighbours away: the
- * disc floats over the part, so a neighbour's foot may sit under its rim.
+ * How much of the disc a part opens up to keeps its neighbours away: all
+ * of it, so no neighbour stands under the disc (`scene/rim.ts`).
  */
-const DISC_ROOM = 0.85;
+const DISC_ROOM = 1;
 /** Between the groups of an island. */
 const GROUP_GAP = 3;
 /** Between the members of a group and its rim. */

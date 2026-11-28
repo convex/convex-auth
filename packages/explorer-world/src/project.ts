@@ -107,10 +107,13 @@ export function worldFromEvents(
   };
 }
 
+/** The margin of an open disc around what it holds (`MARGIN` in `scene/Inside.tsx`). */
+const DISC_MARGIN = 0.6;
+
 /** The radius of the disc a part's inside opens up to, if it has one. */
 function roomOf(inside: ProjectInside | undefined, id: string): number {
   const own = inside?.parts[id];
-  return own ? layInside(own).radius : 0;
+  return own ? layInside(own).radius + DISC_MARGIN : 0;
 }
 
 /** Loads a project with one of its recordings, by name (the first by default). */

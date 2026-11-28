@@ -5,7 +5,7 @@
  * selected, and when it is at the other end of a selected part's links.
  */
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import {
   BoxGeometry,
   BufferGeometry,
@@ -28,6 +28,7 @@ import { presence } from "./Groups.tsx";
 import { highlightOf } from "./highlight.ts";
 import { linkColor, nounOfPart, partOf } from "./look.ts";
 import { focusKey, partShade } from "./focus.ts";
+import { openDisc, underOpenDisc } from "./rim.ts";
 import { TONE_COLORS } from "./palette.ts";
 
 const SIDES: Record<Profile, number> = { round: 20, hex: 6, square: 4, tri: 3 };
@@ -157,10 +158,13 @@ function ShapeInstances({ items }: { items: Placement[] }) {
   const base = useMemo(() => items.map((p) => new Color(p.color)), [items]);
   const select = usePlayback((s) => s.select);
 
-  useLayoutEffect(() => {
+  // While a part is open, its disc is what stands there: no body of the
+  // map under it, its own included (`rim.ts`).
+  const place = useCallback(() => {
+    if (!body.current || !core.current) return;
     items.forEach((p, i) => {
       pos.set(...p.position);
-      const s = p.radius / FOOTPRINT[shape];
+      const s = underOpenDisc(p.id) ? 0 : p.radius / FOOTPRINT[shape];
       scale.set(s, s, s);
       // A gate faces the middle of the world; the rest turn a little, by id.
       const yaw =
@@ -177,12 +181,20 @@ function ShapeInstances({ items }: { items: Placement[] }) {
     body.current!.computeBoundingSphere();
     core.current!.computeBoundingSphere();
   }, [items, shape]);
+  useLayoutEffect(place, [place]);
+  const under = useRef("");
 
   const last = useRef("");
   useFrame(({ clock }) => {
     const b = body.current;
     const k = core.current;
     if (!b || !k) return;
+    const disc = openDisc();
+    const now = disc ? `${disc.id}|${disc.r.toFixed(2)}` : "";
+    if (now !== under.current) {
+      under.current = now;
+      place();
+    }
     const state = currentState();
     const { selected } = usePlayback.getState();
     const h = highlightOf(selected);
