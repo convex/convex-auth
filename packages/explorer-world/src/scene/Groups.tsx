@@ -35,7 +35,7 @@ import type { Cluster, IslandPlacement } from "../layout/types.ts";
 import { takenPart, type TakenPart } from "../model/takenPart.ts";
 import type { Timeline } from "../model/schedule.ts";
 import { currentState, hover, world } from "../store.ts";
-import { focusKey, groupShade, partShade, shaded } from "./focus.ts";
+import { focusKey, groupShade, partShade, recede, shaded } from "./focus.ts";
 import { KeepSize, Label, NEAR } from "./Label.tsx";
 import { useDeclutter } from "./Labels.tsx";
 import { HEIGHT, partOf, placementOf } from "./look.ts";
@@ -182,8 +182,9 @@ export function Groups() {
     last.current.key = key;
     list.forEach(({ i, c }, k) => {
       const look = LOOK[standingOf(c.id, t)];
-      // Another group than the open part's recedes: a flat, faint rim.
-      const shade = groupShade(`${i.id}|${c.id}`);
+      // Under focus every group's ground and rim recede, a flat faint rim,
+      // the open part's own too; its name stays.
+      const shade = recede(false);
       col.set(i.color).multiplyScalar(look.ground * (0.5 + 0.5 * shade));
       grounds.current!.setColorAt(k, col);
       col.set(i.color).multiplyScalar(look.rim * shade * shade);
