@@ -17,9 +17,15 @@ import {
 } from "./adapters/convexRecording.ts";
 import type { Graph } from "./model/graph.ts";
 import type { ProjectInside } from "./model/inside.ts";
-import { layInside } from "./model/insideLayout.ts";
+import { DISC_MARGIN } from "./model/insideLayout.ts";
+import { openedLayout } from "./model/opened.ts";
 import type { Story } from "./model/story.ts";
-import type { HoldingsTable } from "./model/holdings.ts";
+import {
+  holdingsOf,
+  type Holdings,
+  type HoldingsTable,
+} from "./model/holdings.ts";
+import type { Timeline } from "./model/schedule.ts";
 import { createWorld, type World } from "./model/world.ts";
 import { PRESETS } from "./presets.ts";
 import { extendPresentation, type Presentation } from "./presentation.ts";
@@ -98,25 +104,71 @@ export function worldFromEvents(
     previous.presentation.focus === focus &&
     previous.graph.parts.length === graph.parts.length &&
     observed.every((part) => previous.index.part.has(part.id));
+  const parts = new Set(graph.parts.map((p) => p.id));
+  const isPart = (id: string) => parts.has(id);
   return {
     world: createWorld(
       same ? previous.graph : graph,
       { ...recording, name },
       { ...presentation, focus },
       same ? previous.layout : undefined,
-      { room: (id) => roomOf(source.inside, id) },
+      // The room is what the project's saved recordings give a part to
+      // hold, and this one's when it is not a rebuilt live world: the map
+      // does not move as a live recording gives a part more to hold.
+      (timeline) => ({
+        room: (id) => roomOf(project, isPart, id, previous ? null : timeline),
+      }),
     ),
     relaidOut: !same,
   };
 }
 
-/** The margin of an open disc around what it holds (`MARGIN` in `scene/Inside.tsx`). */
-const DISC_MARGIN = 0.6;
+/**
+ * The radius of the disc a part's inside opens up to, with what it holds
+ * in the project's saved recordings and in `timeline`, if it has an inside
+ * (`insides.ts` lays out the disc of one recording the same way).
+ */
+function roomOf(
+  project: PreparedProject,
+  isPart: (id: string) => boolean,
+  id: string,
+  timeline: Timeline | null,
+): number {
+  const { source } = project;
+  const own = source.inside?.parts[id];
+  const table = source.holdings;
+  if (!own) return 0;
+  if (!table)
+    return openedLayout(id, own, table, [], isPart).radius + DISC_MARGIN;
+  const held = [...savedHoldings(project)];
+  if (timeline) held.push(holdingsOf(timeline.items, table));
+  return openedLayout(id, own, table, held, isPart).radius + DISC_MARGIN;
+}
 
-/** The radius of the disc a part's inside opens up to, if it has one. */
-function roomOf(inside: ProjectInside | undefined, id: string): number {
-  const own = inside?.parts[id];
-  return own ? layInside(own).radius + DISC_MARGIN : 0;
+const saved = new WeakMap<ProjectSource, Holdings[]>();
+let sizing = false;
+
+/** What the parts hold in each of the project's saved recordings. */
+function savedHoldings(project: PreparedProject): Holdings[] {
+  const { source } = project;
+  let list = saved.get(source);
+  if (list) return list;
+  if (sizing || !source.holdings) return [];
+  sizing = true;
+  try {
+    list = Object.entries(source.timelines).map(([name, text]) => {
+      const { timeline } = worldFromEvents(
+        project,
+        parseNdjson(text),
+        name,
+      ).world;
+      return holdingsOf(timeline.items, source.holdings!);
+    });
+  } finally {
+    sizing = false;
+  }
+  saved.set(source, list);
+  return list;
 }
 
 /** Loads a project with one of its recordings, by name (the first by default). */

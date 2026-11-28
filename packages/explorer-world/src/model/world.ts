@@ -22,17 +22,22 @@ export interface World {
 /**
  * `layout` reuses the layout of an earlier world of the same graph, so that a
  * world rebuilt as a live recording grows does not lay the map out again.
+ * `options` may be given as what they are for the recording's timeline.
  */
 export function createWorld(
   graph: Graph,
   recording: Recording,
   presentation: Presentation,
   layout?: Layout,
-  options?: LayoutOptions,
+  options?: LayoutOptions | ((timeline: Timeline) => LayoutOptions),
 ): World {
   const index = indexGraph(graph);
-  layout ??= layOut(graph, presentation, options);
   const timeline = buildTimeline(index, recording, presentation.brackets);
+  layout ??= layOut(
+    graph,
+    presentation,
+    typeof options === "function" ? options(timeline) : options,
+  );
   const stateFields = new Map(
     Object.entries(presentation.tables ?? {}).flatMap(([id, t]) =>
       t.stateField ? [[id, t.stateField] as const] : [],
