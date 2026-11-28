@@ -114,7 +114,7 @@ export const SHAPE_SIZE: Record<InsideShape, number> = {
   class: 0.4,
   function: 0.14,
   member: 0.11,
-  value: 0.12,
+  value: 0.125,
   type: 0.05,
   reexport: 0.06,
 };
@@ -324,8 +324,8 @@ function enclosing(placed: { c: Room; x: number; z: number }[]): number {
 
 /** The sizes of a holding's lines (m, before they grow). */
 export const HELD_SIZE = {
-  name: 0.12,
-  value: 0.12,
+  name: 0.125,
+  value: 0.125,
   note: 0.08,
 };
 /** How high a holding's shape stands (m). */
