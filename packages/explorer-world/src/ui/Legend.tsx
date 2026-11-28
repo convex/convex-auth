@@ -1,15 +1,17 @@
 /**
  * The legend: what each ring and shape on the map is, by its silhouette
  * (`scene/silhouettes.ts`) in its kind's colour and the kind's noun, for
- * the kinds of part on the map in the client's region. A ring inside a
- * district is a group of its parts, which has no kind of its own. A click
- * on its title folds it to a chip.
+ * the kinds of part on the map, under the two sides (client code, the
+ * backend). A ring inside a district is a group of its parts, which has
+ * no kind of its own. It is a folded chip until the viewer opens it, and
+ * folds itself while a part is open or a story is on.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Shape } from "../presentation.ts";
 import { usePlayback, world } from "../store.ts";
 import { topIsland } from "../scene/look.ts";
 import { ICON, silhouetteOf } from "../scene/silhouettes.ts";
+import { useStory } from "./Story.tsx";
 
 interface Row {
   shape: Shape;
@@ -19,56 +21,74 @@ interface Row {
 
 const FOLDED = "explorer.legend.folded";
 
-function rows(): Row[] {
-  const client = world.presentation.client;
+/** The rows of one side: its rings first, from the outside in, then its parts. */
+function rows(onSide: (id: string) => boolean): Row[] {
   const out: Row[] = [];
   const seen = new Set<string>();
-  const add = (kind: string) => {
+  const add = (kind: string, color?: string, ring = false) => {
     const look = silhouetteOf(kind);
     if (!look || seen.has(kind) || look.shape === "state") return;
     seen.add(kind);
     out.push({
       shape: look.shape,
-      color: look.color ?? "#9fb6ff",
+      // A ring in the colour it is drawn in; a part in its kind's.
+      color: (ring ? color : look.color) ?? color ?? "#9fb6ff",
       noun: look.noun,
     });
   };
-  // Rings first, from the outside in, then the parts.
-  const parts = world.graph.parts.filter(
-    (p) =>
-      world.layout.parts.has(p.id) &&
-      (p.id === client || topIsland(p.id) === client),
-  );
-  const isRing = (kind: string) => silhouetteOf(kind)?.shape === "island";
-  for (const i of world.layout.islands)
-    if (i.id === client || topIsland(i.id) === client) {
-      const kind = world.index.part.get(i.id)?.kind;
-      if (kind) add(kind);
-    }
-  if (
-    world.layout.islands.some(
-      (i) => topIsland(i.id) === client && i.clusters.length > 1,
-    )
-  )
+  const islands = world.layout.islands.filter((i) => onSide(i.id));
+  for (const i of islands) {
+    const kind = world.index.part.get(i.id)?.kind;
+    if (kind) add(kind, i.color, true);
+  }
+  if (islands.some((i) => i.clusters.length > 1))
     out.push({ shape: "island", color: "#8aa0c8", noun: "group of its parts" });
-  for (const p of parts) if (!isRing(p.kind)) add(p.kind);
+  for (const p of world.layout.parts.values()) {
+    if (p.shape === "island" || !onSide(p.id)) continue;
+    const kind = world.index.part.get(p.id)?.kind;
+    if (kind) add(kind, p.color);
+  }
   return out;
+}
+
+/** The two sides: client code (islands of the client zone), and the backend. */
+function sides(): { side: string; rows: Row[] }[] {
+  const zone = (id: string) => {
+    const top = topIsland(id) ?? id;
+    return world.layout.islands.find((i) => i.id === top)?.zone;
+  };
+  const isClient = (id: string) => zone(id) === "client";
+  return [
+    { side: "Client side", rows: rows(isClient) },
+    { side: "Backend", rows: rows((id) => !isClient(id)) },
+  ].filter((s) => s.rows.length);
 }
 
 export function Legend() {
   const version = usePlayback((s) => s.layoutVersion);
   const list = useMemo(() => {
     void version;
-    return rows();
+    return sides();
   }, [version]);
+  // Folded unless the viewer unfolded it; folded too while a part is open
+  // or a story is on, so it never stands over what is shown.
   const [folded, setFolded] = useState(() => {
     try {
-      return localStorage.getItem(FOLDED) === "1";
+      return localStorage.getItem(FOLDED) !== "0";
     } catch {
-      return false;
+      return true;
     }
   });
+  const busy = usePlayback((s) => s.open !== null);
+  const story = useStory((s) => s.story !== null && s.at >= 0);
+  // Opened by hand while it folded itself: until the part closes or the
+  // story ends.
+  const [peek, setPeek] = useState(false);
+  const away = busy || story;
+  useEffect(() => setPeek(false), [away]);
+  const shut = away ? !peek : folded;
   const fold = () => {
+    if (away) return setPeek(!peek);
     setFolded(!folded);
     try {
       localStorage.setItem(FOLDED, folded ? "0" : "1");
@@ -79,21 +99,25 @@ export function Legend() {
   if (!list.length) return null;
   return (
     <div className="legend panel">
-      <button className="legend-title" onClick={fold} aria-expanded={!folded}>
+      <button className="legend-title" onClick={fold} aria-expanded={!shut}>
         What the shapes are
       </button>
-      {!folded && (
-        <ul>
-          {list.map((r) => (
-            <li key={`${r.shape}|${r.noun}`}>
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
-                <path d={ICON[r.shape]} fill={r.color} fillRule="evenodd" />
-              </svg>
-              {r.noun}
-            </li>
-          ))}
-        </ul>
-      )}
+      {!shut &&
+        list.map(({ side, rows }) => (
+          <section key={side}>
+            <h3>{side}</h3>
+            <ul>
+              {rows.map((r) => (
+                <li key={`${r.shape}|${r.noun}`}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+                    <path d={ICON[r.shape]} fill={r.color} fillRule="evenodd" />
+                  </svg>
+                  {r.noun}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
     </div>
   );
 }
