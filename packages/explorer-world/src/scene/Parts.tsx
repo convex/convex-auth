@@ -1,7 +1,7 @@
 /**
  * Every part that is not an island, drawn with one instanced mesh per shape:
- * a few draw calls whatever the size of the system. Each shape has a dark
- * body and a glowing core; the core lights while the part runs, when it is
+ * a few draw calls whatever the size of the system. Each shape has a
+ * body in its kind's colour and a glowing core; the core lights while the part runs, when it is
  * selected, and when it is at the other end of a selected part's links.
  */
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
@@ -131,7 +131,9 @@ function ShapeInstances({ items }: { items: Placement[] }) {
         (any && !related && !active ? 0.35 : 1) *
         (active || related ? 1 : presence(p.id, state.time)) *
         shade;
-      c.copy(base[i]).multiplyScalar(0.22 * dim);
+      // At rest the body is in its kind's colour (the legend's), light
+      // enough to show its shape on the ground; acting, brighter still.
+      c.copy(base[i]).multiplyScalar((active ? 1.15 : 0.8) * dim);
       b.setColorAt(i, c);
       // A lit core keeps its colour: its brightest channel stays at or
       // under 1, so the bloom spreads it and nothing clips to white.
@@ -187,8 +189,8 @@ function ShapeInstances({ items }: { items: Placement[] }) {
       >
         <meshStandardMaterial
           color="#ffffff"
-          metalness={0.55}
-          roughness={0.32}
+          metalness={0.15}
+          roughness={0.55}
         />
       </instancedMesh>
       <instancedMesh
