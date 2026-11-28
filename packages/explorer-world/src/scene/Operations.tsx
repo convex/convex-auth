@@ -15,7 +15,7 @@
  */
 import { Line } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type ComponentRef } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   AdditiveBlending,
   Color,
@@ -35,6 +35,7 @@ import { openDisc, rimMeets } from "./rim.ts";
 import { anchorPosition } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { CargoMesh, cargoLook, heldPlace } from "./Travellers.tsx";
+import { Tag } from "./Tag.tsx";
 
 /** Shown seconds an operation stays at its last place before it fades. */
 const WHITE = new Color("#ffffff");
@@ -214,6 +215,9 @@ function Operation({ op }: { op: OpPath }) {
   const v = useMemo(() => new Vector3(), []);
   // A way that is no longer drawn meets no rim.
   useEffect(() => () => void rimMeets.delete(`traveller:${op.id}`), [op.id]);
+  // Waiting at the rim it is named, as the card names it: the disc's
+  // names are the open part's, not this one's.
+  const [named, setNamed] = useState(false);
 
   useFrame(({ camera }) => {
     const { time } = currentState();
@@ -243,6 +247,8 @@ function Operation({ op }: { op: OpPath }) {
       g.visible = !(
         arrived(op, along, usePlayback.getState().open) || underDisc(at)
       );
+      const name = rim && g.visible && fade > 0.05;
+      if (name !== named) setNamed(name);
     }
     const now = time >= (op.errorAt ?? Infinity) ? failed : color;
     for (const m of [core.current, halo.current])
@@ -325,6 +331,11 @@ function Operation({ op }: { op: OpPath }) {
             blending={AdditiveBlending}
           />
         </mesh>
+        {named && (
+          <Tag position={[0, 2.6, 0]} color={`#${color.getHexString()}`}>
+            {op.kind}
+          </Tag>
+        )}
       </group>
       {op.loads.length > 0 && <Loads op={op} positions={positions} />}
     </>
