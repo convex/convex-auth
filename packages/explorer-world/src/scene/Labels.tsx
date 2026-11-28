@@ -49,6 +49,8 @@ export interface Entry {
   hideNear?: number;
   /** Hidden when the camera is farther than this (the name of an island inside another). */
   hideFar?: number;
+  /** Not hidden by `hideFar` while this holds (the inside of a part opened on purpose). */
+  keep?: () => boolean;
   /** Whether it relates to the selection or the current beat; else it fades with distance. */
   important?: () => boolean;
   /**
@@ -280,7 +282,7 @@ function Declutter() {
         Math.abs(projected.x) > 1.2 ||
         Math.abs(projected.y) > 1.2 ||
         (e.hideNear !== undefined && d < e.hideNear) ||
-        (e.hideFar !== undefined && d > e.hideFar) ||
+        (e.hideFar !== undefined && d > e.hideFar && !e.keep?.()) ||
         (e.quiet && d > e.quiet.far && !e.quiet.named() && !e.important?.()) ||
         // From inside the map, what is far and unrelated fades.
         (e.important &&

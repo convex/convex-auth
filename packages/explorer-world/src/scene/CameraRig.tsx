@@ -280,8 +280,11 @@ function holdView(
 /** The viewer takes the camera: Follow stops until turned on again. */
 const takeOver = () => {
   atHome = false;
-  // Moved by hand: an opened part is framed again only by distance.
-  if (usePlayback.getState().openedOn) usePlayback.setState({ openedOn: null });
+  // Moved by hand before an opened part was reached: its flight is given
+  // up, and it opens again only by distance. Once reached, it stays open
+  // until moved clearly away from (`openRule.ts`).
+  const s = usePlayback.getState();
+  if (s.openedOn && !s.openedArrived) usePlayback.setState({ openedOn: null });
   if (usePlayback.getState().director)
     usePlayback.getState().setDirector(false);
 };
@@ -584,6 +587,8 @@ export function CameraRig() {
         radius: discRadius(id),
         distance: p.distanceTo(t),
       };
+      if (usePlayback.getState().openedOn === id)
+        usePlayback.setState({ openedReach: p.distanceTo(centre) });
       void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, true);
       return;
     }

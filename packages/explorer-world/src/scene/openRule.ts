@@ -1,0 +1,83 @@
+/**
+ * Which part is open (`Inside.tsx`), and whether it is framed.
+ *
+ * A part opened on purpose (Open up, a story's stop) stays open and framed
+ * until the viewer closes it (the card's ✕, another selection, Home) or
+ * moves clearly away from it: farther than KEEP_OPEN times the distance it
+ * was framed from, or with it off the window. Orbiting, panning and zooming
+ * in keep it. Until the camera has first come within that reach (its flight
+ * there), it is open by the rule for the others.
+ *
+ * Otherwise a part opens by distance: the selected one from nearer than
+ * `selected`, else the nearest within `near`.
+ *
+ * Pure: it works on the numbers it is given.
+ */
+
+/** How much farther than its framing an opened part is kept open. */
+export const KEEP_OPEN = 1.25;
+
+/** A part that could open, and the camera's distance to its disc (m). */
+export interface OpenCandidate {
+  id: string;
+  distance: number;
+}
+
+/** The part opened on purpose, as the camera sees it now. */
+export interface Opened {
+  id: string;
+  /** How far from the disc's centre it was framed (m). */
+  reach: number;
+  /** Its disc's centre is on the window. */
+  onScreen: boolean;
+  /** The camera has been within reach since it was opened. */
+  arrived: boolean;
+}
+
+export interface OpenChoice {
+  /** The part open, if any. */
+  open: string | null;
+  /** The part opened on purpose is still kept: it is open and framed. */
+  kept: boolean;
+  /** The camera came within reach of the opened part just now. */
+  arrived: boolean;
+  /** The opened part was moved away from: it is no longer kept. */
+  left: boolean;
+}
+
+/** Whether a part opened on purpose is kept open from here. */
+export function keepsOpened(o: Opened, distance: number): boolean {
+  return o.onScreen && distance <= o.reach * KEEP_OPEN;
+}
+
+export function chooseOpen(
+  candidates: OpenCandidate[],
+  selected: string | null,
+  opened: Opened | null,
+  reach: { selected: number; near: number },
+): OpenChoice {
+  const mine = opened && candidates.find((c) => c.id === opened.id);
+  if (opened && mine && keepsOpened(opened, mine.distance))
+    return { open: opened.id, kept: true, arrived: true, left: false };
+  let best: string | null = null;
+  let bestD = Infinity;
+  for (const c of candidates) {
+    const chosen = c.id === selected;
+    if (c.distance <= (chosen ? reach.selected : reach.near)) {
+      if (chosen) {
+        best = c.id;
+        break;
+      }
+      if (c.distance < bestD) {
+        best = c.id;
+        bestD = c.distance;
+      }
+    }
+  }
+  return {
+    open: best,
+    kept: false,
+    arrived: false,
+    left: Boolean(opened && mine && opened.arrived),
+  };
+}

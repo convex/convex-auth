@@ -337,8 +337,12 @@ frame takes milliseconds; that is not measured here.
   others stay slate, so the reported and the not yet reported can be
   counted. A place that reported is warm too, with the names of the steps
   it reported under its name. A hook is not drawn again: it stands beside
-  the module. One part is open at a time: the selected one from 16 m, else
-  the nearest from 8 m. While it is open, nothing under its disc is named
+  the module. One part is open at a time: one opened on purpose (**Open
+  up**, a story's stop) stays open, named and with its card docked, until
+  it is closed (the card's ✕, another selection, Home) or the camera moves
+  a quarter farther out than it was framed from, or off it
+  (`src/scene/openRule.ts`); else the selected one from 16 m, else the
+  nearest from 8 m. While it is open, nothing under its disc is named
   (`openDisc` in `src/scene/Labels.tsx`), and its arcs leave from the
   disc's rim. Every export and member is named from where **Open up** puts
   the camera, and a step's name never takes a member's place

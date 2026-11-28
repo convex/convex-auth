@@ -139,12 +139,14 @@ interface PlaybackStore {
   framed: string | null;
   /**
    * The part opened on purpose (Open up, a story's stop): framed whole from
-   * however far that takes, until the viewer moves the camera or selects
-   * something else.
+   * however far that takes, and kept open until the viewer closes it or
+   * moves clearly away (`scene/openRule.ts`).
    */
   openedOn: string | null;
-  /** Bumped to ask the camera close to a part, where its inside opens (`Inside.tsx`). */
-  opening: { id: string; seq: number } | null;
+  /** How far from its disc's centre the opened part is framed (m). */
+  openedReach: number | null;
+  /** The camera has come within reach of the opened part since it was opened. */
+  openedArrived: boolean;
   /** Bumped to ask the camera to fly somewhere. */
   flight: { target: FlightTarget; seq: number } | null;
   overlays: Overlays;
@@ -207,10 +209,11 @@ export const usePlayback = create<PlaybackStore>((set, get) => ({
   // The camera stays where the viewer put it; it follows only when asked (F).
   director: false,
   flight: null,
-  opening: null,
   open: null,
   framed: null,
   openedOn: null,
+  openedReach: null,
+  openedArrived: false,
   overlays: { links: false, relations: true, unresolved: false },
   watchQuiet: false,
   listTo: null,
@@ -271,7 +274,7 @@ export const usePlayback = create<PlaybackStore>((set, get) => ({
             detail: false,
             ...(selected?.type === "part" && selected.id === s.openedOn
               ? {}
-              : { openedOn: null }),
+              : { openedOn: null, openedArrived: false }),
           },
     ),
   setDetail: (detail) => set({ detail }),
@@ -279,6 +282,8 @@ export const usePlayback = create<PlaybackStore>((set, get) => ({
     set((s) => ({
       director: false,
       openedOn: id,
+      openedReach: null,
+      openedArrived: false,
       flight: {
         target: { type: "open", id, fixed },
         seq: (s.flight?.seq ?? 0) + 1,
@@ -288,6 +293,10 @@ export const usePlayback = create<PlaybackStore>((set, get) => ({
   flyTo: (target) =>
     set((s) => ({
       director: false,
+      // Home and the overview close a part opened on purpose.
+      ...(target === "home" || target === "overview"
+        ? { openedOn: null, openedArrived: false }
+        : {}),
       flight: { target, seq: (s.flight?.seq ?? 0) + 1 },
     })),
   toggleOverlay: (name) =>

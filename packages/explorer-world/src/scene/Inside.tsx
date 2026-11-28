@@ -7,8 +7,9 @@
  * warm once running code reported that step, and flashes as it does; the
  * others stay slate. A place that reported is warm too, and under its name
  * stand the names of the steps it reported. Only one part is open at a
- * time: the selected one from nearer than OPEN_SELECTED, else the nearest
- * within OPEN_NEAR. While it is open, only its inside is named over its
+ * time: one opened on purpose (Open up, a story's stop) until the viewer
+ * closes it or moves clearly away (`openRule.ts`), else the selected one
+ * from nearer than OPEN_SELECTED, else the nearest within OPEN_NEAR. While it is open, only its inside is named over its
  * disc (`openDisc` in `Labels.tsx`). A pointer on a place shows its own
  * line from the source; on a segment, the step's name.
  */
@@ -37,6 +38,7 @@ import { currentState, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { KeepSize, Label } from "./Label.tsx";
 import { openDisc, useDeclutter } from "./Labels.tsx";
+import { chooseOpen, type Opened } from "./openRule.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 
 /** A selected part opens from this near (m); a part not selected from this near. */
@@ -96,9 +98,6 @@ export function Inside() {
   const [open, setOpen] = useState<string | null>(null);
   const last = useRef(-1);
   const controls = useThree((s) => s.controls) as unknown as {
-    setLookAt?: (
-      ...a: [number, number, number, number, number, number, boolean]
-    ) => void;
     getTarget?: (out: Vector3, end?: boolean) => Vector3;
   } | null;
   const camera = useThree((s) => s.camera);
@@ -108,21 +107,31 @@ export function Inside() {
   useFrame(({ clock }) => {
     if (clock.elapsedTime - last.current < 0.15) return;
     last.current = clock.elapsedTime;
-    const sel = usePlayback.getState().selected;
-    let best: string | null = null;
-    let bestD = Infinity;
-    for (const id of ids) {
-      const d = camera.position.distanceTo(discCentre(id, centre));
-      const chosen = sel?.type === "part" && sel.id === id;
-      // The selected part wins while it is in reach.
-      if (d <= (chosen ? OPEN_SELECTED : OPEN_NEAR) && (chosen || d < bestD)) {
-        best = id;
-        if (chosen) break;
-        bestD = d;
-      }
+    const s = usePlayback.getState();
+    const sel = s.selected?.type === "part" ? s.selected.id : null;
+    const candidates = ids.map((id) => ({
+      id,
+      distance: camera.position.distanceTo(discCentre(id, centre)),
+    }));
+    let opened: Opened | null = null;
+    if (s.openedOn && s.openedReach !== null) {
+      discCentre(s.openedOn, centre).project(camera);
+      opened = {
+        id: s.openedOn,
+        reach: s.openedReach,
+        onScreen:
+          centre.z < 1 && Math.abs(centre.x) <= 1 && Math.abs(centre.y) <= 1,
+        arrived: s.openedArrived,
+      };
     }
-    // Framed: open, and the camera is close and looking at it.
-    let framed: string | null = null;
+    const choice = chooseOpen(candidates, sel, opened, {
+      selected: OPEN_SELECTED,
+      near: OPEN_NEAR,
+    });
+    const best = choice.open;
+    // Framed: opened on purpose and kept, or open with the camera close
+    // and looking at it.
+    let framed: string | null = choice.kept ? best : null;
     if (best) {
       discCentre(best, centre);
       controls?.getTarget?.(look, false);
@@ -138,36 +147,25 @@ export function Inside() {
       openDisc.z = centre.z;
       openDisc.r = discRadius(best);
     } else openDisc.on = false;
-    const s = usePlayback.getState();
     if (best !== open) setOpen(best);
+    if (choice.arrived && !s.openedArrived)
+      usePlayback.setState({ openedArrived: true });
+    // Moved clearly away: no longer opened on purpose.
+    if (choice.left)
+      usePlayback.setState({ openedOn: null, openedArrived: false });
     if (best !== s.open || framed !== s.framed)
       usePlayback.setState({ open: best, framed });
   });
   useEffect(() => () => void (openDisc.on = false), []);
 
-  // "Open up" on the card: go close, the viewer asked.
-  const opening = usePlayback((s) => s.opening);
-  useEffect(() => {
-    if (!opening || !controls?.setLookAt) return;
-    const at = discCentre(opening.id);
-    const away = camera.position.clone().sub(at);
-    away.y = 0;
-    if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
-    away.normalize().multiplyScalar(5.2);
-    controls.setLookAt(
-      at.x + away.x,
-      at.y + 6.4,
-      at.z + away.z,
-      at.x,
-      at.y,
-      at.z,
-      true,
-    );
-    // Only a new request flies.
-  }, [opening?.seq]);
-
   return open ? <OpenPart key={open} id={open} /> : null;
 }
+
+/** The open part was opened on purpose and is kept open (`openRule.ts`). */
+const keptOpen = () => {
+  const s = usePlayback.getState();
+  return s.openedOn !== null && s.openedOn === s.open && s.framed === s.open;
+};
 
 /** Who sets the hover lines of a part's disc. */
 const hoverKey = (part: string) => `inside:${part}`;
@@ -380,6 +378,8 @@ function PlaceName({
     grow: { distance: 5, max: 1.8 },
     priority: entry.priority,
     hideFar: entry.far,
+    // State is named only close in, however it was opened.
+    keep: entry.kind === "state" ? undefined : keptOpen,
     over: true,
   });
   return (
