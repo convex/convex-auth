@@ -130,6 +130,13 @@ function underDisc(p: Vector3): boolean {
   return !!disc && Math.hypot(p.x - disc.c.x, p.z - disc.c.z) < disc.r * 0.97;
 }
 
+/** Whether a point is on the open part's rim. */
+function onRim(p: Vector3): boolean {
+  const disc = openDisc();
+  if (!disc) return false;
+  return Math.abs(Math.hypot(p.x - disc.c.x, p.z - disc.c.z) - disc.r) < 0.6;
+}
+
 /** Whether an operation, at path position `along`, rests at the open part. */
 function arrived(op: OpPath, along: number, open: string | null): boolean {
   const j = Math.round(along);
@@ -173,12 +180,24 @@ function Operation({ op }: { op: OpPath }) {
   const open = usePlayback((s) => s.open);
   const positions = useMemo(() => {
     const at = op.points.map((p) => anchorPosition(p.anchor).clone());
-    return op.points.map((p, i) =>
-      p.anchor === open
-        ? lineEnd(p.anchor, at[i > 0 ? i - 1 : Math.min(1, at.length - 1)])
-        : at[i],
-    );
+    // The rim toward the nearest stop outside the open part, before it,
+    // else after it: two stops in a row in the part keep to one point of
+    // the rim, never its middle.
+    const outside = (i: number) => {
+      for (let j = i - 1; j >= 0; j--)
+        if (op.points[j].anchor !== open) return at[j];
+      for (let j = i + 1; j < at.length; j++)
+        if (op.points[j].anchor !== open) return at[j];
+      return null;
+    };
+    return op.points.map((p, i) => {
+      if (p.anchor !== open) return at[i];
+      const toward = outside(i);
+      return toward ? lineEnd(p.anchor, toward) : at[i];
+    });
   }, [op, open]);
+  // An operation wholly in the open part is the disc's to show.
+  const within = open !== null && op.points.every((p) => p.anchor === open);
   // The way it came keeps its kind's colour; the body turns red once the
   // error is reported.
   const color = useMemo(() => new Color(opColor(op, -Infinity)), [op]);
@@ -212,11 +231,15 @@ function Operation({ op }: { op: OpPath }) {
     if (meet && fade > 0)
       rimMeets.set(key, { ...meet, at: at.toArray(), line: "traveller" });
     else rimMeets.delete(key);
+    // Waiting at the rim, it is a small mark in its own colour, not a glow.
+    const rim = onRim(at);
     const g = body.current;
     if (g) {
       g.position.copy(at);
       const r = Math.max(LEAST, camera.position.distanceTo(at) * ON_SCREEN);
-      g.scale.setScalar(r * (op.unasked ? 0.6 : 1) * (0.6 + 0.4 * fade));
+      g.scale.setScalar(
+        r * (op.unasked ? 0.6 : 1) * (0.6 + 0.4 * fade) * (rim ? 0.45 : 1),
+      );
       g.visible = !(
         arrived(op, along, usePlayback.getState().open) || underDisc(at)
       );
@@ -225,11 +248,12 @@ function Operation({ op }: { op: OpPath }) {
     for (const m of [core.current, halo.current])
       if (m) {
         const mat = m.material as MeshBasicMaterial;
-        mat.opacity = (m === core.current ? 1 : 0.28) * fade;
+        mat.opacity = (m === core.current ? 1 : rim ? 0 : 0.28) * fade;
         mat.color.copy(now);
         // The brightest thing in view, in its own colour: lightened, at
         // full strength, never past it (times 3 clipped to white).
-        if (m === core.current) atPeak(mat.color.lerp(WHITE, 0.3), 1);
+        if (m === core.current)
+          atPeak(rim ? mat.color : mat.color.lerp(WHITE, 0.3), 1);
       }
     // The way it came: the last stretch of its path, fading behind it.
     const l = line.current;
@@ -251,6 +275,7 @@ function Operation({ op }: { op: OpPath }) {
       }
       l.geometry.setPositions(flat);
       l.material.opacity = fade;
+      l.visible = !within;
       l.material.blending = AdditiveBlending;
       l.material.depthWrite = false;
     }
