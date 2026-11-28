@@ -38,7 +38,7 @@ import { currentState, hover, world } from "../store.ts";
 import { focusKey, groupShade, partShade, recede, shaded } from "./focus.ts";
 import { KeepSize, Label, NEAR } from "./Label.tsx";
 import { useDeclutter } from "./Labels.tsx";
-import { HEIGHT, partOf, placementOf } from "./look.ts";
+import { HEIGHT, partOf, placementOf, topIsland } from "./look.ts";
 
 const factsCache = new WeakMap<Timeline, TakenPart>();
 
@@ -247,6 +247,8 @@ export function Groups() {
 // member's about 18 px and a hook's about 14 px from 8 m out; nearer, they
 // grow a little.
 const GROUP_GROW = { distance: 12, max: 7, near: NEAR };
+/** A group in the client's region is named from Home, so it reads from there. */
+const HOME_GROUP_GROW = { distance: 12, max: 16, near: NEAR };
 const MEMBER_GROW = { distance: 8, max: 3, near: NEAR };
 
 function GroupNames({
@@ -264,19 +266,21 @@ function GroupNames({
 }) {
   const text = groupName(c);
   const size = 0.25;
+  const atHome = topIsland(island.id) === world.presentation.client;
+  const grow = atHome ? HOME_GROUP_GROW : GROUP_GROW;
   const { ref: color, standing } = useStanding(c.id, `${island.id}|${c.id}`);
-  // Off when the whole region around is in view: the district's own name
-  // is enough from there.
   const group = useDeclutter(`group:${island.id}|${c.id}`, {
     chars: text.length,
     lines: 1,
     size,
-    grow: GROUP_GROW,
+    grow,
     priority:
       60 +
       c.radius +
       (standing === "took" ? 30 : standing === "wired" ? 15 : 0),
-    hideFar: island.radius * 4 + 20,
+    // In the client's region named from Home too; elsewhere off when the
+    // whole region around is in view.
+    hideFar: atHome ? undefined : island.radius * 4 + 20,
     // Close to the group and looking at it, its members' names take over.
     // and while another group's are, the names of quiet groups step back.
     when: () =>
@@ -294,11 +298,7 @@ function GroupNames({
     <>
       {/* Over the middle of its own disc: it reads as that disc's name. */}
       <group ref={group} position={[x, y + 2.6, z]}>
-        <KeepSize
-          distance={GROUP_GROW.distance}
-          max={GROUP_GROW.max}
-          near={GROUP_GROW.near}
-        >
+        <KeepSize distance={grow.distance} max={grow.max} near={grow.near}>
           <Billboard>
             <Label
               ref={color}

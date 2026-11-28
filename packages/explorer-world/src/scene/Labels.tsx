@@ -162,7 +162,12 @@ function IslandLabel({ island }: { island: IslandPlacement }) {
       island.radius -
       island.depth * 4,
     hideNear: island.radius * 1.3 + 8,
-    hideFar: island.depth ? island.radius * 7 + 40 : undefined,
+    // In the client's region every island is named from Home: a page, its
+    // stores, its connection. Elsewhere a small one only close in.
+    hideFar:
+      island.depth && topIsland(island.id) !== world.presentation.client
+        ? island.radius * 7 + 40
+        : undefined,
     // Outside the client's region, an island of a kind not named at rest
     // is named once running code has reached it; until then only close in
     // (and on hover).
