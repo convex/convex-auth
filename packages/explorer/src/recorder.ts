@@ -485,6 +485,7 @@ export async function record(
           deploymentUrl: options.url,
           redactor,
           secrets,
+          explorerStorageKeys: browser.scenario?.actions?.explorerStorageKeys,
           emit: (events) => {
             add(events);
             builder.skew = session?.skew ?? 0;

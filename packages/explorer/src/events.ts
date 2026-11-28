@@ -466,9 +466,15 @@ export type ScenarioEvent = {
   scenario: string;
   /** The step, e.g. "sign up". */
   step: string;
-  status: "start" | "end" | "error";
+  /**
+   * "note": something the explorer itself did to the page during an action,
+   * not the app (see `ActionContext.note`).
+   */
+  status: "start" | "end" | "error" | "note";
   /** The error, scrubbed, for "error". */
   error: string | null;
+  /** For "note": what the explorer did, in plain words. */
+  note?: string;
   // The fields below mark an action that the viewer asked for (see
   // `actions.ts`); a step of a scenario run from start to end has none.
   /** The id of the action, from the list the scenario module declares. */

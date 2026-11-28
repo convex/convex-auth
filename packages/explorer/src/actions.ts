@@ -51,6 +51,12 @@ export type ActionContext = {
   unique(): string;
   /** What was observed in the page just before the action. */
   observed: Observed;
+  /**
+   * Says in the recording what the action did to the page itself, which the
+   * app did not do, such as a switch it set for the page's next load: "turns
+   * slow storage on". Plain words, never a secret or a typed value.
+   */
+  note(text: string): void;
 };
 
 export type PageAction<Memory> = {
@@ -90,6 +96,13 @@ export type PageActions<Memory = unknown> = {
   /** The username in use, for the controls; never a password. */
   username(memory: Memory): string | null;
   actions: readonly PageAction<Memory>[];
+  /**
+   * The storage keys the actions set for the explorer's own use, such as a
+   * switch for the page's next load. Their changes are left out of the
+   * recording; an action that sets one says what it did with
+   * {@link ActionContext.note}.
+   */
+  explorerStorageKeys?: readonly string[];
 };
 
 /** One button of the controls. */
@@ -234,9 +247,10 @@ export class ActionRunner<Memory = unknown> {
       outcome: ActionOutcome | null,
       result: string | null,
       error: string | null,
+      note?: string,
     ): ScenarioEvent => ({
       kind: "scenario",
-      id: `action#${run}:${status === "start" ? "start" : "end"}`,
+      id: `action#${run}:${status === "start" ? "start" : status === "note" ? `note${++notes}` : "end"}`,
       time: Date.now(),
       scenario: options.scenario,
       step: action.label.toLowerCase(),
@@ -247,7 +261,9 @@ export class ActionRunner<Memory = unknown> {
       outcome,
       result,
       username: options.actions.username(this.memory),
+      ...(note === undefined ? {} : { note }),
     });
+    let notes = 0;
     options.emit([event("start", null, null, null)]);
     // The secrets this action typed, kept out of its result and its error,
     // which are text taken from the page and from Playwright.
@@ -268,6 +284,8 @@ export class ActionRunner<Memory = unknown> {
       baseUrl: options.baseUrl,
       observed: this.observed,
       unique: () => randomBytes(3).toString("hex"),
+      note: (text) =>
+        options.emit([event("note", null, null, null, clean(text))]),
       newSecret: (prefix) => {
         const value = `${prefix}-${randomBytes(12).toString("base64url")}`;
         typed.push(value);

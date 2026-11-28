@@ -117,6 +117,7 @@ const loading = (observed: Observed) =>
 const actions: PageActions<Memory> = {
   memory: () => ({ username: null, password: null, slowStorageScript: false }),
   username: (memory) => memory.username,
+  explorerStorageKeys: [SLOW_STORAGE_KEY],
   async observe(frame, steps) {
     // The client library's own report of its state, when it gave one.
     const state = steps.findLast(
@@ -234,7 +235,7 @@ const actions: PageActions<Memory> = {
           : m.password === null
             ? "sign up first"
             : null),
-      async run({ page, frame, reload }, memory) {
+      async run({ page, frame, reload, note }, memory) {
         if (!memory.slowStorageScript) {
           await page.addInitScript(slowStorageScript, SLOW_STORAGE_KEY);
           memory.slowStorageScript = true;
@@ -242,6 +243,9 @@ const actions: PageActions<Memory> = {
         await frame.evaluate(
           ([key, delay]) => window.sessionStorage.setItem(key, delay),
           [SLOW_STORAGE_KEY, String(SLOW_STORAGE_DELAY_MS)],
+        );
+        note(
+          `turns slow storage on: every storage call answers after ${SLOW_STORAGE_DELAY_MS / 1000} s`,
         );
         try {
           await reload();
@@ -269,6 +273,7 @@ const actions: PageActions<Memory> = {
             (key) => window.sessionStorage.removeItem(key),
             SLOW_STORAGE_KEY,
           );
+          note("turns slow storage off for the next load");
         }
         await Promise.race([
           frame.locator(signedIn).waitFor({ timeout: 20_000 }),

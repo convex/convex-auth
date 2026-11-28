@@ -78,6 +78,12 @@ export type BrowserOptions = {
   debugPort?: number;
   redactor: BrowserRedactor;
   secrets: Secrets;
+  /**
+   * Storage keys the explorer sets for its own use, not the app's (see
+   * `PageActions.explorerStorageKeys`). Their changes are not recorded, and
+   * their values never reach the redactor.
+   */
+  explorerStorageKeys?: readonly string[];
   /** Receives the events, in the order the browser reported them. */
   emit: (events: TimelineEvent[]) => void;
 };
@@ -680,6 +686,8 @@ export class BrowserSession {
       value: string | null,
       oldValue: string | null,
     ) => {
+      if (key !== null && this.options.explorerStorageKeys?.includes(key))
+        return;
       this.emit([
         readStorage(
           {

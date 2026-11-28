@@ -381,3 +381,28 @@ describe("the storage calls", () => {
     expect(line("storage.remove", {})).toBe("removes __convexAuthJWT");
   });
 });
+
+describe("a note of the explorer", () => {
+  test("reads as the explorer's own doing", () => {
+    const last = pageEvents.at(-1)!;
+    const note = {
+      kind: "scenario",
+      id: "action#9:note1",
+      time: Number(last.time),
+      scenario: "react-username-password",
+      step: "sign in while the first load is still reading",
+      status: "note",
+      error: null,
+      action: "signInDuringFirstLoad",
+      actionRun: 9,
+      note: "turns slow storage on: every storage call answers after 2.5 s",
+    } as Event;
+    const world = worldFromEvents(project, [...pageEvents, note], "page").world;
+    const lines = allLines(playByPlayOf(world)).filter(
+      (l) => l.who === "the explorer",
+    );
+    expect(lines.map((l) => l.text)).toEqual([
+      "turns slow storage on: every storage call answers after 2.5 s",
+    ]);
+  });
+});

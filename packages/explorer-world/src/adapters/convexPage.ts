@@ -569,6 +569,12 @@ export function readPageFeed(
         break;
       }
       case "scenario": {
+        // Something the explorer did to the page itself: a line of its own,
+        // not a scenario step.
+        if (e.status === "note") {
+          count(e.kind, item(e, "note", `the explorer ${String(e.note)}`));
+          break;
+        }
         if (e.status === "start")
           sections.push({ time: e.time, text: String(e.step) });
         const tone: Tone = e.status === "error" ? "error" : "normal";

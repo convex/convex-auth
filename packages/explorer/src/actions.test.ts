@@ -57,6 +57,17 @@ function setup(overrides: Partial<PageActions<Memory>> = {}) {
         },
       },
       {
+        id: "switch",
+        label: "Switch",
+        unavailable: () => null,
+        async run(ctx) {
+          const secret = ctx.newSecret("pw");
+          ctx.note("turns a switch on");
+          ctx.note(`types ${secret}`);
+          return "switched";
+        },
+      },
+      {
         id: "broken",
         label: "Broken",
         unavailable: () => null,
@@ -122,6 +133,7 @@ describe("ActionRunner", () => {
     expect(t.states.at(-1)!.busy).toBe("signUp");
     expect(t.states.at(-1)!.actions.map((a) => a.reason)).toEqual([
       "running",
+      "another action is running",
       "another action is running",
       "another action is running",
       "another action is running",
@@ -201,5 +213,21 @@ describe("ActionRunner", () => {
     expect(t.secrets).toHaveLength(2);
     for (const secret of t.secrets)
       expect(JSON.stringify(t.events)).not.toContain(secret);
+  });
+
+  test("a note says what the action did itself, between its start and end, without secrets", async () => {
+    const t = setup();
+    current = t.runner;
+    await waitUntil(() => t.states.length > 0);
+    expect(t.runner.request("switch")).toBeNull();
+    await t.runner.idle();
+    expect(
+      t.actionEvents().map((e) => [e.id, e.status, e.note, e.actionRun]),
+    ).toEqual([
+      ["action#1:start", "start", undefined, 1],
+      ["action#1:note1", "note", "turns a switch on", 1],
+      ["action#1:note2", "note", "types [secret]", 1],
+      ["action#1:end", "end", undefined, 1],
+    ]);
   });
 });

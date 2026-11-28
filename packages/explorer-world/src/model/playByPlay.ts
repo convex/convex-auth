@@ -342,6 +342,15 @@ export function playByPlay(input: PlayInput): PlaySection[] {
         target: { type: "part", id: item.part },
         parts: [item.part],
       };
+    if (item.kind === "note")
+      return {
+        ...base,
+        who: g("the explorer"),
+        text: item.text.replace(/^the explorer /, ""),
+        mark: "input",
+        target: { type: "part", id: item.part },
+        parts: [item.part],
+      };
     if (item.kind === "storage")
       return {
         ...base,
