@@ -215,7 +215,8 @@ function Operation({ op }: { op: OpPath }) {
   const v = useMemo(() => new Vector3(), []);
   // A way that is no longer drawn meets no rim.
   useEffect(() => () => void rimMeets.delete(`traveller:${op.id}`), [op.id]);
-  // Waiting at the rim it is named, as the card names it: the disc's
+  // Waiting at the rim it is named, as the list names it (its code name
+  // without a phrase): the disc's
   // names are the open part's, not this one's.
   const [named, setNamed] = useState(false);
 
@@ -333,7 +334,7 @@ function Operation({ op }: { op: OpPath }) {
         </mesh>
         {named && (
           <Tag position={[0, 2.6, 0]} color={`#${color.getHexString()}`}>
-            {op.kind}
+            {world.presentation.phrases?.ops?.[op.kind] ?? op.kind}
           </Tag>
         )}
       </group>
