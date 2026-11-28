@@ -30,6 +30,7 @@ import type { Cargo } from "../model/recording.ts";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { atPeak } from "./focus.ts";
+import { lineEnd } from "./Inside.tsx";
 import { anchorPosition } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { CargoMesh, cargoLook, heldPlace } from "./Travellers.tsx";
@@ -128,10 +129,16 @@ function Operation({ op }: { op: OpPath }) {
   const halo = useRef<Mesh>(null);
   const line = useRef<ComponentRef<typeof Line>>(null);
   const select = usePlayback((s) => s.select);
-  const positions = useMemo(
-    () => op.points.map((p) => anchorPosition(p.anchor).clone()),
-    [op],
-  );
+  // A line into the open part ends at its rim (`lineEnd`).
+  const open = usePlayback((s) => s.open);
+  const positions = useMemo(() => {
+    const at = op.points.map((p) => anchorPosition(p.anchor).clone());
+    return op.points.map((p, i) =>
+      p.anchor === open
+        ? lineEnd(p.anchor, at[i > 0 ? i - 1 : Math.min(1, at.length - 1)])
+        : at[i],
+    );
+  }, [op, open]);
   // The way it came keeps its kind's colour; the body turns red once the
   // error is reported.
   const color = useMemo(() => new Color(opColor(op, -Infinity)), [op]);

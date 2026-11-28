@@ -16,11 +16,18 @@ import { atPeak, useRecede } from "./focus.ts";
 import { highlightOf } from "./highlight.ts";
 import { discCentre, discRadius } from "./Inside.tsx";
 import { callNow } from "./Running.tsx";
+import { lineEnd } from "./Inside.tsx";
 import { anchorPosition, linkColor, placementOf, topIsland } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { Tag } from "./Tag.tsx";
 
 const SAMPLES = 14;
+
+/** The ends of a line between two parts: at an open part's rim (`lineEnd`). */
+const ends = (a: string, b: string): [Vector3, Vector3] => [
+  lineEnd(a, anchorPosition(b)),
+  lineEnd(b, anchorPosition(a)),
+];
 
 /** An arc between two points, as pairs of points for a segments line. */
 function arc(a: Vector3, b: Vector3, out: Vector3[], lift = 0.22) {
@@ -97,7 +104,7 @@ function relations() {
   for (const [key, n] of counts) {
     const [a, b] = key.split("|");
     const points: Vector3[] = [];
-    arc(anchorPosition(a), anchorPosition(b), points, 0.16);
+    arc(...ends(a, b), points, 0.16);
     const k = 0.25 + 0.9 * Math.sqrt(n / max);
     out.set(key, { points, color: new Color("#8fa6ff").multiplyScalar(k) });
   }
@@ -139,7 +146,7 @@ function Relations() {
     if (!acting) return null;
     const [a, b] = acting.split("|");
     const points: Vector3[] = [];
-    arc(anchorPosition(a), anchorPosition(b), points, 0.16);
+    arc(...ends(a, b), points, 0.16);
     const color = new Color("#c9d4ff");
     return { points, colors: points.map(() => color) };
   }, [acting]);
@@ -168,7 +175,7 @@ function linkArcs(links: typeof world.graph.links) {
   const colors: Color[] = [];
   for (const l of links) {
     const before = points.length;
-    arc(anchorPosition(l.from), anchorPosition(l.to), points);
+    arc(...ends(l.from, l.to), points);
     const color = atPeak(new Color(linkColor(l.kind)), 1);
     for (let i = before; i < points.length; i++) colors.push(color);
   }
@@ -223,12 +230,11 @@ function islandArcs(h: ReturnType<typeof highlightOf>) {
   }
   const points: Vector3[] = [];
   const colors: Color[] = [];
-  const from = anchorPosition(h.part!);
   for (const [end, kinds] of groups) {
     const [kind] = [...kinds].sort((a, b) => b[1] - a[1])[0];
     const n = [...kinds.values()].reduce((a, b) => a + b, 0);
     const before = points.length;
-    arc(from, anchorPosition(end), points, 0.16);
+    arc(...ends(h.part!, end), points, 0.16);
     const color = new Color(linkColor(kind)).multiplyScalar(
       0.8 + Math.min(2, Math.sqrt(n) * 0.35),
     );

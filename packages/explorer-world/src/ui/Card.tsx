@@ -14,6 +14,7 @@ import { groupFacts, groupName } from "../scene/Groups.tsx";
 import { highlightOf } from "../scene/highlight.ts";
 import { cardAt } from "../scene/CardAnchor.tsx";
 import { cardLine, placeCard, wayThere } from "./cardRules.ts";
+import { useStory } from "./Story.tsx";
 import { nounOfPart, partOf, placementOf } from "../scene/look.ts";
 import { TONE_COLORS } from "../scene/palette.ts";
 import { loadName } from "../model/operations.ts";
@@ -305,6 +306,7 @@ export function Card() {
   const selected = usePlayback((s) => s.selected);
   const detail = usePlayback((s) => s.detail);
   const framed = usePlayback(framedPart);
+  const inStory = useStory((s) => s.story !== null);
   usePlayback((s) => Math.floor(s.time * 4));
   usePlayback((s) => s.version);
   const box = useRef<HTMLElement>(null);
@@ -354,6 +356,11 @@ export function Card() {
   }, []);
 
   if (!selected) return null;
+  // In a story, the opened part's disc carries its title: its card would
+  // only repeat it, and take the disc's room. A member's or a holding's
+  // card still shows.
+  if (inStory && selected.type === "part" && selected.id === framed)
+    return null;
   const state = currentState();
   const c = cardOf(selected, state);
   const covered = highlightOf(selected);

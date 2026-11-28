@@ -19,6 +19,7 @@ import type { Cargo } from "../model/recording.ts";
 import type { Movement } from "../model/schedule.ts";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { Label } from "./Label.tsx";
+import { lineEnd } from "./Inside.tsx";
 import { anchorPosition } from "./look.ts";
 import { isDrag } from "./clicks.ts";
 import { MOVEMENT_COLORS, TONE_COLORS } from "./palette.ts";
@@ -34,7 +35,9 @@ export function cargoLook(table: string): {
 
 /** The path of a movement: one arc, or two through the place it passes. */
 export function movementPath(m: Movement): (t: number) => Vector3 {
-  const points = [m.from, m.to].map((a) => anchorPosition(a));
+  const ends = [m.from, m.to].map((a) => anchorPosition(a));
+  // Into or out of the open part: at its rim (`lineEnd`).
+  const points = [lineEnd(m.from, ends[1]), lineEnd(m.to, ends[0])];
   const curves: QuadraticBezierCurve3[] = [];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i];

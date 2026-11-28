@@ -8,7 +8,7 @@
   },
   "stops": [
     {
-      "say": "The page loads and React mounts the auth provider. ConvexAuthProvider built the client; this provider, inside it, is the one that starts it.",
+      "say": "The page loads and React mounts the React provider (the auth provider). ConvexAuthProvider built the client; this provider, inside it, is the one that starts it.",
       "pin": {
         "step": "provider.mount"
       },
@@ -17,7 +17,7 @@
       }
     },
     {
-      "say": "The client starts. First it listens for changes from other tabs, then it reports that it is loading.",
+      "say": "The session manager (the client) starts. First it listens for changes from other tabs, then it reports that it is loading.",
       "pin": {
         "op": "init"
       },
@@ -46,7 +46,7 @@
       ]
     },
     {
-      "say": "It reads the session from storage: both keys, once. Memory does not take what it read yet: that waits for the reads to come back.",
+      "say": "The session manager (the client) reads the session from storage: both keys, once. Memory does not take what it read yet: that waits for the reads to come back.",
       "pin": {
         "from": {
           "step": "storage.read.asked",
@@ -68,7 +68,7 @@
       }
     },
     {
-      "say": "React's StrictMode unmounts the provider on purpose (in development only). The provider stops the client it started, and the client stops listening to other tabs.",
+      "say": "React's StrictMode unmounts the React provider on purpose (in development only). The provider stops the session manager (the client) it started, and the client stops listening to other tabs.",
       "pin": {
         "from": {
           "step": "provider.unmount"
@@ -84,7 +84,7 @@
       }
     },
     {
-      "say": "From here until the client listens again, nothing is listening. A change made in another tab now would be missed, and memory would drift from storage. This gap is where the drift bugs live.",
+      "say": "From here until the session manager (the client) listens again, nothing is listening. A change made in another tab now would be missed, and memory would drift from storage. This gap is where the drift bugs live.",
       "pin": {
         "from": {
           "step": "dispose"
@@ -99,7 +99,7 @@
       }
     },
     {
-      "say": "React mounts the provider again.",
+      "say": "React mounts the React provider again.",
       "pin": {
         "step": "provider.mount"
       },
@@ -108,7 +108,7 @@
       }
     },
     {
-      "say": "The provider starts the same client again. This time the client only listens again: it does not start over, and it does not read storage a second time.",
+      "say": "The React provider starts the same session manager (the client) again. This time the client only listens again: it does not start over, and it does not read storage a second time.",
       "pin": {
         "op": "init"
       },
@@ -139,7 +139,7 @@
       ]
     },
     {
-      "say": "Only now does the first start finish: memory takes what it read, and the client stops loading. Memory agrees with storage: signed in or signed out, as storage said. The list shows this line under the first start, where it belongs, though it came last.",
+      "say": "Only now does the session manager (the client) finish its first start: memory takes what it read, and the client stops loading. Memory agrees with storage: signed in or signed out, as storage said. The list shows this line under the first start, where it belongs, though it came last.",
       "pin": {
         "step": "state",
         "detail": {
@@ -161,7 +161,7 @@
       ]
     },
     {
-      "say": "On main, whoever mounts the provider starts and stops the client. The change under review moves that to whoever creates the client."
+      "say": "On main, whoever mounts the React provider starts and stops the session manager (the client). The change under review moves that to whoever creates the client."
     }
   ]
 }

@@ -40,6 +40,7 @@ import {
   KEY_NAME_RISE,
   OPEN_UP_DISTANCE,
   titleAt,
+  placeNameSize,
   SHAPE_SIZE,
   shapeHeight,
   stepsBox,
@@ -91,6 +92,21 @@ export function discCentre(id: string, out = new Vector3()): Vector3 {
 export function discRadius(id: string): number {
   const inside = insideOf(id);
   return inside ? layInside(inside).radius + MARGIN : 0;
+}
+
+/**
+ * Where a line from elsewhere ends at a part: at its anchor, or, while the
+ * part is open, at its disc's rim, on the side toward `from`. A line into an
+ * opened part never ends on nothing in its middle.
+ */
+export function lineEnd(part: string, from: Vector3, out = new Vector3()) {
+  if (usePlayback.getState().open !== part) return anchorPosition(part, out);
+  discCentre(part, out);
+  const dx = from.x - out.x;
+  const dz = from.z - out.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const r = discRadius(part);
+  return out.set(out.x + (dx / d) * r, out.y, out.z + (dz / d) * r);
 }
 
 /** The sites of a part reported by shown time `t`: sure ones at 1, one of several at 0.5. */
@@ -196,26 +212,26 @@ function goToStep(part: string, step: string) {
   });
 }
 
-/** What acts on a disc now (`focusOf`). */
+/**
+ * What acts on a disc now (`focusOf`), at three levels: the place whose
+ * step is the line at the playhead (now), the places that reported a step
+ * of the operation at the playhead up to it (took part), and the rest.
+ */
 interface Focus {
-  /** The place that reported the step at the playhead. */
+  /** The place whose step is the line at the playhead, when it is this part's. */
   acting: string | null;
   /** That step. */
   now: string | null;
-  /** The places that reported a step of the operation at the playhead. */
-  related: Set<string>;
+  /** Each place that took part: the steps it reported in this operation so far, in order. */
+  took: Map<string, string[]>;
 }
 
-const NO_FOCUS: Focus = { acting: null, now: null, related: new Set() };
+const NO_FOCUS: Focus = { acting: null, now: null, took: new Map() };
 
 /** The play-by-play's lines in the order they happened, per world. */
 const ordered = new WeakMap<object, PlayLine[]>();
 
-/**
- * What acts on a part's disc at shown time `t`: in the operation of the
- * newest line by then, the steps this part reported; the last of them is
- * the step at the playhead, and its place the acting one.
- */
+/** What acts on a part's disc at shown time `t` (`Focus`). */
 function focusOf(part: string, lay: InsideLayout, t: number): Focus {
   const sections = playByPlayOf(world);
   let lines = ordered.get(sections);
@@ -226,31 +242,44 @@ function focusOf(part: string, lay: InsideLayout, t: number): Focus {
     last = l;
   }
   if (!last?.op) return NO_FOCUS;
-  const mine = lines.filter(
-    (l) =>
-      l.op === last.op && l.reporter === part && l.step && l.at <= t + 1e-6,
-  );
-  if (!mine.length) return NO_FOCUS;
   const placeOf = (step: string) =>
-    lay.sites.find((s) => s.step === step)?.place ?? null;
-  const now = mine.at(-1)!.step!;
+    lay.sites.find((s) => s.step === step && s.place)?.place ?? null;
+  const took = new Map<string, string[]>();
+  for (const l of lines) {
+    if (l.at > t + 1e-6) break;
+    if (l.op !== last.op || l.reporter !== part || !l.step) continue;
+    const p = placeOf(l.step);
+    if (!p) continue;
+    const list = took.get(p) ?? [];
+    if (!list.includes(l.step)) list.push(l.step);
+    took.set(p, list);
+  }
+  const mine = last.reporter === part && last.step ? last.step : null;
   return {
-    acting: placeOf(now),
-    now,
-    related: new Set(
-      mine.map((l) => placeOf(l.step!)).filter((p): p is string => !!p),
-    ),
+    acting: mine ? placeOf(mine) : null,
+    now: mine,
+    took,
   };
 }
 
-/** Where a part stands: its island, then its group, by name. */
-export function pathOf(part: string): string {
+/**
+ * A part's title on its disc: the name the play-by-play gives it (`who` in
+ * the project's phrases), else its label; and, small beside it, its module
+ * path and where it stands (its island, then its group).
+ */
+export function titleOf(part: string): { label: string; path: string } {
+  const own = world.index.part.get(part)?.label ?? part;
+  const label = world.presentation.phrases?.who?.[part] ?? own;
   const p = placementOf(part);
   const island = p?.island ? (world.index.part.get(p.island)?.label ?? "") : "";
   const group = groupFacts().groupOf.get(part);
-  return [island, group && group.id !== part ? groupName(group) : ""]
+  const where = [island, group && group.id !== part ? groupName(group) : ""]
     .filter(Boolean)
     .join(" › ");
+  return {
+    label,
+    path: [label !== own ? own : "", where].filter(Boolean).join("  ·  "),
+  };
 }
 
 /**
@@ -258,8 +287,7 @@ export function pathOf(part: string): string {
  * the back of its rim; where it stands, small beside it.
  */
 function Title({ part, radius }: { part: string; radius: number }) {
-  const label = world.index.part.get(part)?.label ?? part;
-  const path = pathOf(part);
+  const { label, path } = titleOf(part);
   const titleW = nameWidth(label, NAME_SIZE.title);
   const pathW = nameWidth(path, NAME_SIZE.path);
   const entry = (key: string, text: string): InsideName => ({
@@ -338,24 +366,12 @@ function OpenPart({ id }: { id: string }) {
   const focusKey = useRef("");
   useFrame(() => {
     const f = focusOf(id, lay, currentState().time);
-    const k = `${f.acting}|${f.now}|${[...f.related].join()}`;
+    const k = `${f.acting}|${f.now}|${[...f.took].map(([p, l]) => p + l.join()).join(";")}`;
     if (k !== focusKey.current) {
       focusKey.current = k;
       setFocus(f);
     }
   });
-  // The steps of each place that were reported by now.
-  const litSteps = useMemo(() => {
-    const out = new Set<string>();
-    for (const s of lay.sites)
-      if (lit.has(s.id)) out.add(`${s.place}|${s.step}`);
-    return out;
-  }, [lay, lit]);
-  const reported = useMemo(() => {
-    const out = new Set<string>();
-    for (const s of lay.sites) if (s.place && lit.has(s.id)) out.add(s.place);
-    return out;
-  }, [lay, lit]);
   // For scripted checks: each mark, whether it is lit, and the names shown.
   (globalThis as { explorerMarks?: unknown }).explorerMarks = () =>
     lay.sites.map((s) => ({
@@ -415,29 +431,34 @@ function OpenPart({ id }: { id: string }) {
         />
       </mesh>
       <Title part={id} radius={lay.radius} />
-      {lay.places.map((p) => (
-        <PlaceShape
-          key={p.place.id}
-          part={id}
-          laid={p}
-          color={color}
-          reported={reported.has(p.place.id)}
-          names={names.filter((n) => n.place === p.place.id)}
-          acting={focus.acting === p.place.id}
-          faint={focus.related.size > 0 && !focus.related.has(p.place.id)}
-          now={focus.acting === p.place.id ? focus.now : null}
-          litSteps={litSteps}
-        />
-      ))}
-      {lay.holds.map((h, i) => (
-        <HoldShape
-          key={`${h.kind}:${h.name}:${i}`}
-          part={id}
-          hold={h}
-          name={names.find((n) => n.key === `hold:${h.kind}:${h.name}`)}
-        />
-      ))}
-      <Marks part={id} lay={lay} lit={lit} />
+      {lay.places
+        // Types and re-exports are not named: they are not drawn.
+        .filter((p) => p.shape !== "type" && p.shape !== "reexport")
+        .map((p) => (
+          <PlaceShape
+            key={p.place.id}
+            part={id}
+            laid={p}
+            color={color}
+            names={names.filter((n) => n.place === p.place.id)}
+            acting={focus.acting === p.place.id}
+            took={focus.took.get(p.place.id) ?? null}
+            now={focus.acting === p.place.id ? focus.now : null}
+          />
+        ))}
+      {lay.holds
+        // Its state is not named from where it is framed: Part 2 draws
+        // what it holds, with values.
+        .filter((h) => h.kind !== "state")
+        .map((h, i) => (
+          <HoldShape
+            key={`${h.kind}:${h.name}:${i}`}
+            part={id}
+            hold={h}
+            name={names.find((n) => n.key === `hold:${h.kind}:${h.name}`)}
+          />
+        ))}
+      <Marks part={id} lay={lay} lit={lit} took={focus.took} />
     </group>
   );
 }
@@ -446,35 +467,37 @@ function PlaceShape({
   part,
   laid,
   color,
-  reported,
   names,
   acting,
-  faint,
+  took,
   now,
-  litSteps,
 }: {
   part: string;
   laid: LaidPlace;
   color: string;
-  reported: boolean;
   names: InsideName[];
-  /** It reported the step at the playhead. */
+  /** Its step is the line at the playhead. */
   acting: boolean;
-  /** It has nothing to do with the operation at the playhead. */
-  faint: boolean;
+  /** The steps it reported in the operation at the playhead so far, if it took part. */
+  took: string[] | null;
   /** The step at the playhead, when it is this place's. */
   now: string | null;
-  /** `place|step` of the steps reported by now. */
-  litSteps: Set<string>;
 }) {
   const { place, shape } = laid;
   const r = SHAPE_SIZE[shape];
-  const quiet = shape === "type" || shape === "reexport";
+  // Three levels: now, took part, the rest (quiet).
   const tint = acting
     ? new Color(LIT).multiplyScalar(1.6)
-    : reported
-      ? new Color(color).lerp(LIT, 0.65).multiplyScalar(faint ? 0.45 : 1.3)
-      : new Color(color).multiplyScalar(quiet ? 0.4 : faint ? 0.3 : 0.75);
+    : took
+      ? new Color(color).lerp(LIT, 0.35).multiplyScalar(1.1)
+      : new Color(color).multiplyScalar(0.45);
+  const own = names.find((n) => n.kind !== "steps");
+  const steps = names.find((n) => n.kind === "steps");
+  // Every step it can report, in source order: kept for the hover, and
+  // for the room the layout keeps beside it.
+  const all = steps
+    ? steps.text.split("\n").map((l) => l.slice(STEP_MARK.other.length))
+    : [];
   const handlers = {
     onPointerMove: (e: ThreeEvent<PointerEvent>) => {
       e.stopPropagation();
@@ -482,7 +505,7 @@ function PlaceShape({
         hoverKey(part),
         `${place.of ? `${place.of}.` : ""}${place.name} · ${place.kind}${
           place.summary ? ` — ${place.summary}` : ""
-        }`,
+        }${all.length ? ` · can report: ${all.join(", ")}` : ""}`,
       );
     },
     onPointerOut: () => hoverGone(hoverKey(part)),
@@ -493,19 +516,8 @@ function PlaceShape({
     },
   };
   const h = shapeHeight(shape);
-  const own = names.find((n) => n.kind !== "steps");
-  const steps = names.find((n) => n.kind === "steps");
-  const size =
-    shape === "member"
-      ? NAME_SIZE.member
-      : shape === "class"
-        ? NAME_SIZE.class
-        : NAME_SIZE.export;
-  // The step list beside it: its box's middle, so it is judged where it is.
-  const stepNames = steps
-    ? steps.text.split("\n").map((l) => l.slice(STEP_MARK.other.length))
-    : [];
-  const list = steps && { text: stepList(stepNames, now), steps: stepNames };
+  const size = placeNameSize(shape);
+  const shown = took ? stepList(took, now) : null;
   return (
     <group position={[laid.x, 0, laid.z]}>
       <mesh position-y={h / 2} scale={acting ? 1.25 : 1} {...handlers}>
@@ -522,48 +534,28 @@ function PlaceShape({
         <PlaceName
           name={`${part}|${own.key}`}
           entry={acting ? { ...own, priority: 99 } : own}
-          y={nameRise(shape)}
+          y={nameRise(shape, place.name)}
           size={size}
           bold={acting || shape === "class"}
-          color={
-            acting
-              ? "#ffd166"
-              : faint
-                ? "#596182"
-                : reported
-                  ? "#fff1cf"
-                  : "#ffffff"
-          }
+          quiet={!acting && !took}
+          color={acting ? "#ffd166" : took ? "#ffffff" : "#8b94b6"}
         />
       )}
-      {list && steps && (
+      {shown && steps && took && (
         <StepList
           name={`${part}|${steps.key}`}
-          entry={{ ...steps, text: list.text, priority: acting ? 98 : 52 }}
-          box={stepsBox(shape, place.name, list.text)}
-          lines={list.text.split("\n").map((text, i) => ({
+          entry={{ ...steps, text: shown, priority: acting ? 98 : 56 }}
+          box={stepsBox(shape, place.name, stepList(all, null))}
+          lines={shown.split("\n").map((text, i) => ({
             text,
-            color: stepColor(list.steps[i], place.id, litSteps, now, faint),
-            bold: list.steps[i] === now,
-            pick: () => goToStep(part, list.steps[i]),
+            color: took[i] === now ? "#ffd166" : "#ffe7b0",
+            bold: took[i] === now,
+            pick: () => goToStep(part, took[i]),
           }))}
         />
       )}
     </group>
   );
-}
-
-/** A step's colour in a list: reported ones lit, the one at the playhead brightest. */
-function stepColor(
-  step: string,
-  place: string,
-  lit: Set<string>,
-  now: string | null,
-  faint: boolean,
-): string {
-  if (step === now) return "#ffffff";
-  if (lit.has(`${place}|${step}`)) return faint ? "#a89060" : "#ffd98a";
-  return faint ? "#4d5578" : "#7f8ab8";
 }
 
 /**
@@ -638,6 +630,7 @@ function PlaceName({
   size,
   color,
   bold = false,
+  quiet = false,
   anchorX = "center",
   left = 0,
   onPick,
@@ -652,6 +645,8 @@ function PlaceName({
   size: number;
   color: string;
   bold?: boolean;
+  /** Quiet: a lower-contrast fill, with a thin outline. */
+  quiet?: boolean;
   /** Text set from its left edge, `left` from the middle of its box (in font units). */
   anchorX?: "center" | "left";
   left?: number;
@@ -692,7 +687,7 @@ function PlaceName({
           <Label
             fontSize={size}
             color={color}
-            outlineWidth={size * 0.1}
+            outlineWidth={size * (quiet ? 0.03 : 0.1)}
             outlineColor="#03050a"
             weight={bold || size >= 0.15 ? "bold" : "regular"}
             anchorX={anchorX}
@@ -775,12 +770,22 @@ function HoldShape({
 function Marks({
   part,
   lay,
-  lit,
+  lit: everLit,
+  took,
 }: {
   part: string;
   lay: InsideLayout;
   lit: Map<string, number>;
+  /** The steps each place reported in the operation at the playhead: only those are lit. */
+  took: Map<string, string[]>;
 }) {
+  const lit = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const s of lay.sites)
+      if (s.place && took.get(s.place)?.includes(s.step) && everLit.has(s.id))
+        out.set(s.id, everLit.get(s.id)!);
+    return out;
+  }, [lay, took, everLit]);
   const glow = useRef<(Mesh | null)[]>([]);
   // Each site's ring, centre, angle and the arc it takes.
   const arcs = useMemo(() => {
@@ -788,7 +793,13 @@ function Marks({
     const count = new Map<string | null, number>();
     for (const s of lay.sites)
       count.set(s.place, (count.get(s.place) ?? 0) + 1);
-    return lay.sites.map((s) => {
+    // Marks of code it does not name (on the rim, or on a type) are not
+    // drawn: nothing on the disc goes unnamed.
+    const named = (s: (typeof lay.sites)[number]) => {
+      const p = s.place ? at.get(s.place) : undefined;
+      return p && p.shape !== "type" && p.shape !== "reexport";
+    };
+    return lay.sites.filter(named).map((s) => {
       const p = s.place ? at.get(s.place) : undefined;
       const cx = p?.x ?? 0;
       const cz = p?.z ?? 0;

@@ -12,7 +12,7 @@ import {
 } from "three";
 import { currentState, usePlayback, world, type Selection } from "../store.ts";
 import { frameHome, type Rect } from "./homeFrame.ts";
-import { discCentre, discRadius, pathOf } from "./Inside.tsx";
+import { discCentre, discRadius, titleOf } from "./Inside.tsx";
 import { frameOpen, openDirection, type FitName } from "./openFrame.ts";
 import { layInside, nameBoxes } from "../model/insideLayout.ts";
 import { insideOf } from "../insides.ts";
@@ -140,17 +140,13 @@ const STORY_HEADING = new Vector3(0, 0, 1);
 function openNames(id: string, centre: Vector3): FitName[] {
   const inside = insideOf(id);
   if (!inside) return [];
-  const label = world.index.part.get(id)?.label ?? id;
-  return nameBoxes(layInside(inside), { label, path: pathOf(id) }).map((b) => ({
+  return nameBoxes(layInside(inside), titleOf(id)).map((b) => ({
     // A name stands on its middle: from half its height down, up.
     at: centre.clone().add(new Vector3(b.x, b.y, b.z)),
     halfWidth: b.halfWidth,
     rise: b.height / 2,
   }));
 }
-
-/** A docked card's width and gap, beside the column while a story runs. */
-const CARD_ROOM = 300;
 
 /**
  * The free rectangle of the canvas for a part opened up (px): right of the
@@ -165,7 +161,7 @@ function openRect(box: DOMRect): Rect {
   );
   const controls = document.querySelector(".controls")?.getBoundingClientRect();
   return {
-    left: Math.max(12, column + (story ? CARD_ROOM : 0)),
+    left: Math.max(12, column),
     top: 12,
     right: box.width - 12,
     bottom: controls

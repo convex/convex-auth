@@ -34,22 +34,19 @@ describe("an opened part's names have room", () => {
           if (overlap(boxes[i], boxes[j]))
             clash.push(`${all[i].of ?? i} × ${all[j].of ?? j}`);
       expect(clash).toEqual([]);
-      // No name over another place's shape.
+      // No name over a place's shape or its ring of step marks, its own
+      // included.
       for (const p of lay.places) {
         if (p.shape === "type" || p.shape === "reexport") continue;
-        const r = SHAPE_SIZE[p.shape];
+        const r = Math.max(SHAPE_SIZE[p.shape], p.ring + 0.03);
         const shape: Box = [
           p.x - r,
           v(0, p.z) - r * UP.z,
           p.x + r,
           v(0, p.z) + r * UP.z,
         ];
-        // Its own name stands on it; nothing else is over it.
         const over = all
-          .filter(
-            (b, i) =>
-              overlap(boxes[i], shape) && !(b.of === p.place.id && b.y > 0),
-          )
+          .filter((_, i) => overlap(boxes[i], shape))
           .map((b) => b.of ?? "a title or key");
         expect(over, p.place.name).toEqual([]);
       }

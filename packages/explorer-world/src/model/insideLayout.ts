@@ -85,8 +85,8 @@ export const SHAPE_SIZE: Record<InsideShape, number> = {
 export const NAME_SIZE = {
   class: 0.17,
   export: 0.11,
-  member: 0.085,
-  steps: 0.072,
+  member: 0.095,
+  steps: 0.08,
   key: 0.075,
   title: 0.26,
   path: 0.09,
@@ -95,7 +95,7 @@ export const NAME_SIZE = {
 /** How much a name grows, seen from as far as an opened part is framed. */
 export const NAME_GROW = 1.8;
 /** The width of a character, in font sizes (on average). */
-const EM = 0.58;
+const EM = 0.64;
 /** A line's height, in font sizes. */
 const LINE = 1.3;
 
@@ -118,8 +118,13 @@ export const UP = {
 };
 
 /** How high over its place a name stands, and where a place's step list begins. */
-export const nameRise = (shape: InsideShape) =>
-  shapeHeight(shape) + (shape === "class" ? 0.24 : 0.17);
+export const nameRise = (shape: InsideShape, name: string) =>
+  Math.max(
+    shapeHeight(shape) + (shape === "class" ? 0.24 : 0.17),
+    // Its bottom clears the back of its ring of step marks on the window.
+    (ringOf(shape) * UP.z + 0.06 + nameHeight(name, placeNameSize(shape)) / 2) /
+      UP.y,
+  );
 export const shapeHeight = (shape: InsideShape) =>
   shape === "class" ? 0.08 : shape === "value" ? 0.05 : SHAPE_SIZE[shape] * 1.6;
 /** A place's name size. */
@@ -143,7 +148,7 @@ export function stepsBox(
   const w = nameWidth(list, NAME_SIZE.steps);
   const h = nameHeight(list, NAME_SIZE.steps);
   const nameBottom =
-    nameRise(shape) * UP.y - nameHeight(name, placeNameSize(shape)) / 2;
+    nameRise(shape, name) * UP.y - nameHeight(name, placeNameSize(shape)) / 2;
   const top = Math.min(shapeHeight(shape) * UP.y, nameBottom - 0.04);
   return {
     x: ringOf(shape) + STEPS_GAP + w / 2,
@@ -208,7 +213,8 @@ function cellOf(inside: PartInside, place: Place, shape: InsideShape): Cell {
     ? ring + STEPS_GAP + nameWidth(text, NAME_SIZE.steps)
     : 0;
   // On the window: the name's top, and the list's bottom.
-  const top = nameRise(shape) * UP.y + nameHeight(place.name, nameSize) / 2;
+  const top =
+    nameRise(shape, place.name) * UP.y + nameHeight(place.name, nameSize) / 2;
   const box = steps.length ? stepsBox(shape, place.name, text) : null;
   const bottom = box ? box.z * UP.z + box.height / 2 : 0;
   return {
@@ -312,7 +318,8 @@ export function layInside(inside: PartInside): InsideLayout {
   const keyIn = (KEY_NAME_RISE * UP.y + keyH / 2) / UP.z + 0.08;
   const keyDepth = keys.length ? keyIn + 0.25 : 0;
   const state = inside.holds.filter((h) => h.kind === "state");
-  const stateDepth = state.length ? 0.3 : 0;
+  // State is not drawn (Part 2 draws what a part holds).
+  const stateDepth = 0;
   let best: { places: LaidPlace[]; radius: number; front: number } | null =
     null;
   const widest = Math.max(
@@ -500,7 +507,7 @@ export function nameBoxes(
     out.push({
       of: p.place.id,
       x: p.x,
-      y: nameRise(p.shape),
+      y: nameRise(p.shape, n.text),
       z: p.z,
       halfWidth: nameWidth(n.text, size) / 2,
       height: nameHeight(n.text, size),
