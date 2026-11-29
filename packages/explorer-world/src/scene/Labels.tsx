@@ -13,7 +13,14 @@
  */
 import { Billboard } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   type Camera,
   MeshBasicMaterial,
@@ -35,6 +42,7 @@ import { loadColor } from "./Operations.tsx";
 import type { Timeline } from "../model/schedule.ts";
 import { HEIGHT, partOf, placementOf, topIsland } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
+import { storyOpened } from "./rim.ts";
 import { runningNow } from "./Running.tsx";
 
 export interface Entry {
@@ -93,6 +101,12 @@ export function useDeclutter(key: string, entry: Omit<Entry, "group">) {
   const group = useRef<Group>(null);
   const latest = useRef(entry);
   latest.current = entry;
+  // A name of the map that mounts while a story's camera moves starts
+  // hidden: drawn until the next declutter pass, it would show a frame.
+  useLayoutEffect(() => {
+    if (group.current && storyMove.on && !key.startsWith("inside:"))
+      group.current.visible = false;
+  }, [key]);
   useEffect(() => {
     if (!group.current) return;
     registry.set(key, { ...latest.current, group: group.current });
@@ -295,9 +309,12 @@ function Declutter() {
   const last = useRef(0);
   const quiet = useRef(false);
   useFrame(({ clock }) => {
+    // Every frame while a story's camera moves: nothing of the map may
+    // show for a frame as the view sweeps.
     if (
       clock.elapsedTime - last.current < 0.15 &&
-      quiet.current === storyMove.on
+      quiet.current === storyMove.on &&
+      !storyMove.on
     )
       return;
     last.current = clock.elapsedTime;
@@ -306,10 +323,15 @@ function Declutter() {
       1 / Math.tan((((camera as PerspectiveCamera).fov ?? 42) * Math.PI) / 360);
     const shown: Box[] = [];
     const panels = panelBoxes(gl.domElement);
-    // While a story's camera moves, only the open discs' names show.
+    // While a story's camera moves, only the open discs' names show; the
+    // part a story opens is its disc from the press on, not its name.
+    const opening = storyOpened();
     const entries = [...registry]
       .filter(([key, e]) => {
-        const shows = !storyMove.on || key.startsWith("inside:");
+        const shows =
+          (!storyMove.on || key.startsWith("inside:")) &&
+          key !== `part:${opening}` &&
+          key !== `report:${opening}`;
         if (!shows) e.group.visible = false;
         return shows;
       })

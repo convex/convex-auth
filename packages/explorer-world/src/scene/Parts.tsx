@@ -15,7 +15,7 @@ import { presence } from "./Groups.tsx";
 import { highlightOf } from "./highlight.ts";
 import { linkColor, nounOfPart, partOf } from "./look.ts";
 import { focusKey, partShade } from "./focus.ts";
-import { openDisc, underOpenDisc } from "./rim.ts";
+import { openDisc, storyOpened, underOpenDisc } from "./rim.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { geometryOf } from "./silhouettes.ts";
 
@@ -103,7 +103,7 @@ function ShapeInstances({ items }: { items: Placement[] }) {
     const k = core.current;
     if (!b || !k) return;
     const disc = openDisc();
-    const now = disc ? `${disc.id}|${disc.r.toFixed(2)}` : "";
+    const now = `${disc ? `${disc.id}|${disc.r.toFixed(2)}` : ""}|${storyOpened()}`;
     if (now !== under.current) {
       under.current = now;
       place();

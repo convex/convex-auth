@@ -50,14 +50,36 @@ export function openDisc(): { id: string; c: Vector3; r: number } | null {
 }
 
 /**
- * Whether a part stands under the open part's disc (the open part itself
- * included): while it is open, the disc is what is drawn there.
+ * The part a story's stop is opening (`openUp` with `fixed`), from the
+ * press on: its disc is drawn from the first frame of the move, so the
+ * map has nothing there from then on either.
+ */
+export function storyOpened(): string | null {
+  const s = usePlayback.getState();
+  const t = s.flight?.target;
+  return t && typeof t === "object" && t.type === "open" && t.fixed
+    ? s.openedOn === t.id
+      ? t.id
+      : null
+    : null;
+}
+
+/**
+ * Whether a part stands under the open part's disc, or the disc of the
+ * part a story is opening (the part itself included): there, the disc is
+ * what is drawn.
  */
 export function underOpenDisc(id: string): boolean {
-  const disc = openDisc();
   const p = placementOf(id);
-  if (!disc || !p || p.shape === "island") return false;
-  return (
-    Math.hypot(p.position[0] - disc.c.x, p.position[2] - disc.c.z) < disc.r
+  if (!p || p.shape === "island") return false;
+  const opening = storyOpened();
+  const discs = [
+    openDisc(),
+    opening && discRadius(opening) > 0
+      ? { c: discCentre(opening), r: discRadius(opening) }
+      : null,
+  ];
+  return discs.some(
+    (d) => d && Math.hypot(p.position[0] - d.c.x, p.position[2] - d.c.z) < d.r,
   );
 }
