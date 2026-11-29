@@ -13,6 +13,7 @@ import {
   playUntil,
   readStory,
   stopHolds,
+  stretch,
   type Story,
 } from "../model/story.ts";
 import { prepareProject, PROJECTS, worldFromEvents } from "../project.ts";
@@ -129,6 +130,30 @@ describe("story 1 on a reload", () => {
     // The look moves between the provider and the session manager five times.
     const looks = bound.stops.flatMap((b) => b.stop.look?.part ?? []);
     expect(looks.filter((p, i) => i > 0 && p !== looks[i - 1])).toHaveLength(5);
+  });
+
+  test("play to next goes line by line, each line reported to the next stop", () => {
+    const steps = (i: number) =>
+      stretch(bound, i).map((l) => `${l.step} ${l.detail?.key ?? ""}`.trim());
+    // Stop 2 to stop 3: the start, its loading, and storage asked and answering.
+    expect(steps(1)).toEqual([
+      "init",
+      "state",
+      "ambientSignIn.init",
+      "storage.read.asked __convexAuthJWT",
+      "storage.read __convexAuthJWT",
+      "storage.read.asked __convexAuthRefreshToken",
+    ]);
+    expect(stretch(bound, 1).at(-1)).toBe(bound.stops[2].line);
+    // Another part's line is a beat too: storage answers before the unmount.
+    expect(steps(2)).toEqual([
+      "storage.read __convexAuthRefreshToken",
+      "provider.unmount",
+    ]);
+    // An operation's own line is not a beat; its first step is.
+    expect(stretch(bound, 3)).toEqual([bound.stops[4].line]);
+    // The last pinned stop goes on to nothing.
+    expect(stretch(bound, 7)).toEqual([]);
   });
 
   test("play to next holds at the next stop's line", () => {

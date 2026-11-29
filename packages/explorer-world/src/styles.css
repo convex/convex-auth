@@ -1257,6 +1257,20 @@ button {
   color: var(--dim);
   font-style: italic;
 }
+.story .beat {
+  margin: 6px 0 4px;
+  padding: 4px 6px;
+  border-left: 2px solid var(--accent, #8ab4ff);
+  font-size: 12px;
+  color: var(--text);
+}
+.story .beat .of,
+.story .beat .who {
+  color: var(--dim);
+}
+.story .beat.paused {
+  border-left-style: dashed;
+}
 .story code {
   font-size: 10.5px;
 }

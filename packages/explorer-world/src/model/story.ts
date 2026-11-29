@@ -113,6 +113,8 @@ export interface BoundStory {
   /** The section of the press, when the story asks for one and it came. */
   section: PlaySection | null;
   stops: BoundStop[];
+  /** The lines the stops are bound to, in the order they happened. */
+  lines: PlayLine[];
 }
 
 const isSpan = (p: Pin): p is { from: Match; to: Match } =>
@@ -232,7 +234,7 @@ export function bindStory(
     );
     return { stop, status: "holds", line: first.line, to, checks };
   });
-  return { story, section, stops };
+  return { story, section, stops, lines };
 }
 
 /** A check, in the operation of `line`. */
@@ -283,6 +285,28 @@ export function playUntil(bound: BoundStop[], i: number): number | null {
     if (t !== null) return t;
   }
   return bound[i].to ? bound[i].to.at + 0.02 : null;
+}
+
+/**
+ * The beats of "play to next" from stop `i`: each line reported after the
+ * stop's line, up to and with the next stop's line, in the order they
+ * happened. An operation's own line is not a beat: it stands at the time of
+ * its first step, which is one. Empty when there is nowhere to go.
+ */
+export function stretch(bound: BoundStory, i: number): PlayLine[] {
+  const here = bound.stops[i]?.line;
+  if (!here) return [];
+  let until: PlayLine | undefined;
+  for (let j = i + 1; j < bound.stops.length && !until; j++)
+    until = bound.stops[j].line;
+  until ??= bound.stops[i].to;
+  if (!until) return [];
+  const from = bound.lines.indexOf(here);
+  const to = bound.lines.indexOf(until);
+  if (from < 0 || to <= from) return [];
+  return bound.lines
+    .slice(from + 1, to + 1)
+    .filter((l) => l.mark !== "op" || l === until);
 }
 
 /** Reads a story from its JSON, with what it must have; throws if not. */

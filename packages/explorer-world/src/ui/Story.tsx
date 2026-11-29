@@ -3,6 +3,13 @@
  * the left column, above the play-by-play, with the stop's words, Back and
  * Next, "Play to next" and Exit. Keys: `]` next, `[` back, `p` play to next.
  *
+ * "Play to next" goes line by line: each line reported between this stop
+ * and the next (`stretch`) is a beat of {@link BEAT} seconds, with time held
+ * at that line, the line lit in the list, and, while the camera follows the
+ * story, the camera on what that line changes (`frameChange`). Pressing it
+ * again, or Space, pauses on the beat; again resumes. The next stop's line
+ * ends it, shown as Next shows it.
+ *
  * On Next or Back, time goes to the stop's line and holds; the list shows
  * the line; the stop's thing is selected, opened up if it has an inside,
  * and the camera goes to frame it, unless it is already open (`show`).
@@ -22,11 +29,17 @@ import {
   playUntil,
   pressSections,
   stopTime,
+  stretch,
   type BoundStop,
   type Holds,
   type Story as StoryOf,
 } from "../model/story.ts";
 import { discRadius } from "../scene/Inside.tsx";
+import {
+  cancelChangeFrame,
+  changeAt,
+  frameChange,
+} from "../scene/storyFocus.ts";
 import { heldAt } from "../insides.ts";
 import { NOT_KNOWN } from "../model/holdings.ts";
 import { project, usePlayback, world } from "../store.ts";
@@ -50,6 +63,8 @@ interface StoryState {
   staged: string | null;
   /** The shown stop is about something other than the part open, and the camera did not go. */
   elsewhere: boolean;
+  /** "Play to next" under way: the beat shown (from 0) of how many, and whether it is paused. */
+  beat: { at: number; of: number; paused: boolean; line: PlayLine } | null;
 }
 
 const CAMERA_KEY = "explorer.story.camera";
@@ -81,6 +96,7 @@ export const useStory = create<StoryState>(() => ({
   camera: readCamera(),
   staged: null,
   elsewhere: false,
+  beat: null,
 }));
 
 /** The part a look names: `prefix*` is the first of the line's parts that starts so. */
@@ -137,8 +153,123 @@ export function show(b: BoundStop, camera: boolean) {
   });
 }
 
-/** Where "play to next" holds, while it plays. */
-let holdAt: number | null = null;
+/** How long a beat of "play to next" holds its line (s of wall time). */
+export const BEAT = 1.1;
+
+/** The beats of "play to next" under way. */
+let run: {
+  /** The stretch's lines; the last is the next stop's. */
+  lines: PlayLine[];
+  /** The next stop. */
+  next: number;
+  /** The beat shown; -1 before the first. */
+  k: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** The time the beat holds, to tell when the viewer moved time. */
+  time: number;
+  /** The beats are moving time themselves. */
+  moving: boolean;
+} | null = null;
+
+/** Ends "play to next" where it is; the world stays as it is. */
+export function stopBeats() {
+  if (run?.timer) clearTimeout(run.timer);
+  run = null;
+  if (useStory.getState().beat) useStory.setState({ beat: null });
+}
+
+/** The bound story now, as the story shows it. */
+function boundNow() {
+  const st = useStory.getState();
+  return st.story
+    ? bindStory(st.story, playByPlayOf(world), {
+        skip: st.skip,
+        held: heldText,
+      })
+    : null;
+}
+
+/**
+ * The stretch of shown time the story walks, from its first stop's line to
+ * its last, while a story is on and has lines; else null.
+ */
+export function storySpan(): [number, number] | null {
+  const b = boundNow();
+  if (!b) return null;
+  const ends = b.stops.flatMap((x) => [x.line, x.to]).filter(Boolean);
+  if (!ends.length) return null;
+  const at = ends.map((l) => l!.at);
+  return [Math.min(...at), Math.max(...at)];
+}
+
+/** Shows the next beat, or arrives at the next stop after the last. */
+function beat() {
+  const r = run;
+  if (!r) return;
+  r.timer = null;
+  r.k++;
+  const line = r.lines[r.k];
+  if (!line || r.k === r.lines.length - 1) {
+    const b = boundNow();
+    stopBeats();
+    if (!b?.stops[r.next]?.line) return;
+    useStory.setState({ at: r.next, pending: null });
+    show(b.stops[r.next], useStory.getState().camera);
+    return;
+  }
+  const s = usePlayback.getState();
+  r.time = line.at + 0.02;
+  r.moving = true;
+  s.pause();
+  s.setTime(r.time);
+  usePlayback.setState({
+    listTo: { line: line.id, section: line.section, seq: ++listSeq },
+  });
+  r.moving = false;
+  // The story's own framing waits for a stop; a beat frames its own line.
+  cancelChangeFrame();
+  const st = useStory.getState();
+  const open = usePlayback.getState().openedOn;
+  if (st.camera && !st.elsewhere && open) frameChange(changeAt(line, open));
+  useStory.setState({
+    beat: { at: r.k, of: r.lines.length - 1, paused: false, line },
+  });
+  r.timer = setTimeout(beat, BEAT * 1000);
+}
+
+/** "Play to next": starts the beats from stop `i`, or pauses or resumes them. */
+function playOrPause(i: number) {
+  if (run) {
+    const paused = run.timer === null;
+    if (paused) beat();
+    else {
+      clearTimeout(run.timer!);
+      run.timer = null;
+      const b = useStory.getState().beat;
+      if (b) useStory.setState({ beat: { ...b, paused: true } });
+    }
+    return;
+  }
+  const b = boundNow();
+  if (!b) return;
+  const lines = stretch(b, i);
+  const next = b.stops.findIndex(
+    (x, j) => j > i && x.line !== undefined && x.line === lines.at(-1),
+  );
+  if (!lines.length) return;
+  if (next < 0) {
+    // A span with no next stop: the beats end at the span's last line.
+    run = {
+      lines: [...lines, lines.at(-1)!],
+      next: -1,
+      k: -1,
+      timer: null,
+      time: 0,
+      moving: false,
+    };
+  } else run = { lines, next, k: -1, timer: null, time: 0, moving: false };
+  beat();
+}
 
 const MARK: Record<Holds, string> = { holds: "✓", missing: "!", waiting: "…" };
 
@@ -182,7 +313,7 @@ function HeldAtStop({ bound, i }: { bound: BoundStop[]; i: number }) {
 }
 
 export function Story() {
-  const { menu, story, at, skip, pending, camera, staged, elsewhere } =
+  const { menu, story, at, skip, pending, camera, staged, elsewhere, beat } =
     useStory();
   const openedOn = usePlayback((s) => s.openedOn);
   usePlayback((s) => s.version);
@@ -197,7 +328,7 @@ export function Story() {
   const go = (i: number, camera = true) => {
     if (!bound) return;
     const j = Math.max(-1, Math.min(i, bound.stops.length - 1));
-    holdAt = null;
+    stopBeats();
     const b = bound.stops[j];
     useStory.setState({
       at: j,
@@ -216,49 +347,21 @@ export function Story() {
     }
   }, [bound, pending]);
 
-  // "Play to next": hold at the next stop's line, and show it there as Next
-  // would (in the part already open, the camera stays).
-  useEffect(
-    () =>
-      usePlayback.subscribe((s) => {
-        if (holdAt === null || s.time < holdAt - 1e-6) return;
-        if (!s.playing) {
-          holdAt = null;
-          return;
-        }
-        const until = holdAt;
-        holdAt = null;
-        const st = useStory.getState();
-        const b = st.story
-          ? bindStory(st.story, playByPlayOf(world), {
-              skip: st.skip,
-              held: heldText,
-            })
-          : null;
-        const next = b?.stops.findIndex(
-          (x, k) => k > st.at && stopTime(x) === until,
-        );
-        if (b && next !== undefined && next >= 0) {
-          useStory.setState({ at: next });
-          show(b.stops[next], st.camera);
-        } else {
-          s.pause();
-          s.setTime(until);
-        }
-      }),
-    [],
-  );
+  // The viewer moved time or played it: the beats end where they are.
+  useEffect(() => {
+    const off = usePlayback.subscribe((s) => {
+      if (!run || run.k < 0 || run.moving) return;
+      if (s.playing || Math.abs(s.time - run.time) > 1e-6) stopBeats();
+    });
+    return () => {
+      off();
+      stopBeats();
+    };
+  }, []);
 
   const playToNext = () => {
-    if (!bound || at < 0) return;
-    const until = playUntil(bound.stops, at);
-    const from = stopTime(bound.stops[at]);
-    if (until === null || from === null) return;
-    const s = usePlayback.getState();
-    s.setTime(from);
-    s.setSpeed(1);
-    holdAt = until;
-    s.play();
+    if (!bound || at < 0 || !bound.stops[at]?.line) return;
+    playOrPause(at);
   };
 
   // Keys that the world does not use: `]` next, `[` back, `p` play to next.
@@ -272,8 +375,21 @@ export function Story() {
       else if (e.key === "[") go(at - 1);
       else if (e.key === "p" || e.key === "P") playToNext();
     };
+    // Space pauses or resumes the beats, before the playback's Space sees it.
+    const space = (e: KeyboardEvent) => {
+      if (e.key !== " " || !run) return;
+      const t = e.target as HTMLElement | null;
+      if (t && /input|textarea|select/i.test(t.tagName)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      playOrPause(useStory.getState().at);
+    };
     window.addEventListener("keydown", down);
-    return () => window.removeEventListener("keydown", down);
+    window.addEventListener("keydown", space, true);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keydown", space, true);
+    };
   });
 
   const stories = project.source.stories ?? [];
@@ -362,7 +478,7 @@ export function Story() {
         <button
           className="close"
           onClick={() => {
-            holdAt = null;
+            stopBeats();
             useStory.setState({
               story: null,
               at: -1,
@@ -411,6 +527,15 @@ export function Story() {
               {b.to ? "From " : ""}
               {lineSaid(b.line!)}
               {b.to && <> to {lineSaid(b.to)}</>}
+            </p>
+          )}
+          {beat && (
+            <p className={`beat${beat.paused ? " paused" : ""}`}>
+              <span className="of">
+                Line {beat.at + 1} of {beat.of}
+                {beat.paused ? ", paused" : ""}:
+              </span>{" "}
+              {lineSaid(beat.line)}
             </p>
           )}
           {b.status === "holds" && <HeldAtStop bound={bound.stops} i={at} />}
@@ -498,10 +623,16 @@ export function Story() {
             e.currentTarget.blur();
             playToNext();
           }}
-          disabled={at < 0 || !b?.line || playUntil(bound.stops, at) === null}
-          title="Play from this stop to the next, then hold (p)"
+          disabled={
+            !beat && (at < 0 || !b?.line || playUntil(bound.stops, at) === null)
+          }
+          title={
+            beat
+              ? "Pause or resume, on this line (p or Space)"
+              : "Play line by line from this stop to the next, then hold (p)"
+          }
         >
-          Play to next
+          {!beat ? "Play to next" : beat.paused ? "Resume" : "Pause"}
         </button>
         <button
           onClick={(e) => {
