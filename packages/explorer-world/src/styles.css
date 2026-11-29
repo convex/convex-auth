@@ -608,6 +608,15 @@ button {
 }
 
 /* During a story: the member whose step is the line at the playhead, and that step. */
+.tag.now-tag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
 .tag.now-line {
   font-size: 15px;
   padding: 4px 10px;

@@ -43,7 +43,11 @@ import {
   type LaidAgree,
   type LaidHeld,
 } from "../model/insideLayout.ts";
-import type { PlayLine } from "../model/playByPlay.ts";
+import {
+  allLines,
+  playByPlayOf,
+  type PlayLine,
+} from "../model/playByPlay.ts";
 import { holdingsAt } from "../insides.ts";
 import { hoverFrom, hoverGone } from "../hover.ts";
 import { currentState, usePlayback, world } from "../store.ts";
@@ -52,6 +56,7 @@ import { KeepSize, Label } from "./Label.tsx";
 import { useDeclutter } from "./Labels.tsx";
 import { anchorPosition } from "./look.ts";
 import { rimMeets } from "./rim.ts";
+import { storySpan, useStory } from "../ui/Story.tsx";
 
 /** Colours of what is held. */
 const INK = {
@@ -145,6 +150,9 @@ export function Held({
       setNowState(h);
     }
   });
+  // A story's start or end changes where the words stand (`storyBelow`).
+  useStory((s) => s.story);
+  useStory((s) => s.skip);
   const selected = usePlayback((s) =>
     s.selected?.type === "holding" && s.selected.part === part
       ? s.selected.id
@@ -174,7 +182,27 @@ export function Held({
     if (lines.some((l) => l.member && fromBehind([laid.x, laid.z], l.to)))
       below.add(h.id);
   }
+  // In a story, each holding keeps one place for the whole story: below if
+  // any line the story plays reaches it from behind (`storyBelow`).
+  const kept = storyBelow(part, lay, placeOf);
+  if (kept) {
+    below.clear();
+    for (const id of kept) below.add(id);
+  }
   const isBelow = (id: string) => below.has(id);
+  // The member lines as drawn, for the tag of the step at the playhead
+  // (`Inside.tsx`): from the holding to the member.
+  memberRoutes.set(
+    part,
+    lay.held.flatMap((laid) =>
+      (linesBy.get(laid.slot.id) ?? [])
+        .filter((l) => l.member)
+        .map((l) => ({
+          to: l.to,
+          route: heldRoute(lay, [laid.x, laid.z], l.to, radius, isBelow),
+        })),
+    ),
+  );
   return (
     <>
       {lay.held.map((laid) => {
@@ -224,6 +252,47 @@ export function Held({
       ))}
     </>
   );
+}
+
+/** Per part, its member lines as drawn now: the member's end, and the route (m, from the centre). */
+export const memberRoutes = new Map<
+  string,
+  { to: [number, number]; route: [number, number][] }[]
+>();
+
+/** Per part, the holdings set below for the story on (`storyBelow`). */
+const belowCache = new Map<string, { key: string; ids: Set<string> }>();
+
+/**
+ * In a story, the holdings of `part` whose words stand below their shape
+ * for the whole story: those a member's line reaches from behind on any
+ * line the story plays. Null outside a story.
+ */
+function storyBelow(
+  part: string,
+  lay: InsideLayout,
+  placeOf: (step: string) => { x: number; z: number } | null,
+): Set<string> | null {
+  if (!useStory.getState().story) return null;
+  const span = storySpan();
+  if (!span) return null;
+  const key = `${span[0]}|${span[1]}|${usePlayback.getState().version}`;
+  const hit = belowCache.get(part);
+  if (hit?.key === key) return hit.ids;
+  const ids = new Set<string>();
+  for (const l of allLines(playByPlayOf(world))) {
+    if (l.at < span[0] - 1e-6 || l.at > span[1] + 1e-6) continue;
+    if (l.reporter !== part || !l.step) continue;
+    const now = holdingsAt(part, l.at + 0.02);
+    for (const h of now?.holdings ?? []) {
+      if (!setNow(h, l) || h.setBy?.reporter !== part) continue;
+      const p = placeOf(h.setBy.step);
+      const laid = lay.held.find((x) => x.slot.id === h.id);
+      if (p && laid && fromBehind([laid.x, laid.z], [p.x, p.z])) ids.add(h.id);
+    }
+  }
+  belowCache.set(part, { key, ids });
+  return ids;
 }
 
 /** A holding: its shape on the disc, and its lines over it. */

@@ -63,8 +63,8 @@ import { isDrag } from "./clicks.ts";
 import { KeepSize, Label } from "./Label.tsx";
 import { openDisc, useDeclutter } from "./Labels.tsx";
 import { chooseOpen, type Opened } from "./openRule.ts";
-import { Held } from "./Held.tsx";
-import { Tag } from "./Tag.tsx";
+import { Held, memberRoutes } from "./Held.tsx";
+import { freeRect } from "./storyFocus.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 
 /** A selected part opens from this near (m); a part not selected from this near. */
@@ -513,6 +513,7 @@ function OpenPart({
     const e = 1 - (1 - k) ** 3;
     const shown = closing ? 1 - e : e;
     g.scale.setScalar(0.05 + 0.95 * shown);
+    g.userData.shown = shown;
     fade(g, shown);
     if (k < 1) return;
     settled.current = true;
@@ -562,7 +563,6 @@ function OpenPart({
             color={color}
             names={names.filter((n) => n.place === p.place.id)}
             unused={used !== null && !used.has(p.place.id)}
-            inStory={used !== null && !closing}
             acting={focus.acting === p.place.id}
             took={focus.took.get(p.place.id) ?? null}
             now={focus.acting === p.place.id ? focus.now : null}
@@ -580,6 +580,9 @@ function OpenPart({
             name={names.find((n) => n.key === `hold:${h.kind}:${h.name}`)}
           />
         ))}
+      {used !== null && !closing && (
+        <NowTag part={id} lay={lay} stage={stage} />
+      )}
       <Marks part={id} lay={lay} lit={lit} took={focus.took} />
       <Held
         part={id}
@@ -598,13 +601,125 @@ function OpenPart({
   );
 }
 
+/**
+ * In a story, the member whose step is the line at the playhead, and that
+ * step, in a tag of one size over its name. It is one element of the page
+ * placed each frame, in the frame the disc is drawn: it never lags its
+ * member. A member off the free rectangle (`freeRect`) has its tag where its
+ * line to the holding it set enters the rectangle; with no such line, at
+ * the rectangle's edge nearest the member.
+ */
+function NowTag({
+  part,
+  lay,
+  stage,
+}: {
+  part: string;
+  lay: InsideLayout;
+  stage: React.RefObject<Group | null>;
+}) {
+  const el = useRef<HTMLDivElement | null>(null);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    const div = document.createElement("div");
+    div.className = "tag now-line now-tag";
+    div.style.display = "none";
+    document.body.appendChild(div);
+    el.current = div;
+    return () => {
+      div.remove();
+      el.current = null;
+    };
+  }, []);
+  const v = useMemo(() => new Vector3(), []);
+  const camera = useThree((s) => s.camera);
+  useFrame(() => {
+    const div = el.current;
+    const g = stage.current;
+    if (!div) return;
+    // What acts now, read in this frame: a re-render of the disc can come
+    // frames later.
+    const focus = focusOf(part, lay, currentState().time);
+    const laid = focus.acting
+      ? (lay.places.find((p) => p.place.id === focus.acting) ?? null)
+      : null;
+    const text = laid && focus.now ? `${laid.place.name} › ${focus.now}` : "";
+    if (div.textContent !== text) div.textContent = text;
+    const r = freeRect();
+    // Not before its member shows: the disc has opened.
+    if (!laid || !text || !g || !r || (g.userData.shown ?? 0) < 1) {
+      div.style.display = "none";
+      return;
+    }
+    div.style.display = "";
+    const box = gl.domElement.getBoundingClientRect();
+    const px = (x: number, y: number, z: number): [number, number] => {
+      v.set(x, y, z);
+      g.localToWorld(v);
+      v.project(camera);
+      return [((v.x + 1) / 2) * box.width, ((1 - v.y) / 2) * box.height];
+    };
+    const w = div.offsetWidth / 2 + 4;
+    const h = div.offsetHeight / 2 + 4;
+    // The free rectangle, up to under the room's heading (`RoomSign`): the
+    // tag stands over its member's name, which may be above the rectangle.
+    const sign = document.querySelector(".room-sign")?.getBoundingClientRect();
+    const top = sign?.height ? Math.min(r.top, sign.bottom - box.top + 6) : r.top;
+    const inner = {
+      left: r.left + w,
+      right: r.right - w,
+      top: top + h,
+      bottom: r.bottom - h,
+    };
+    const inside = ([x, y]: [number, number]) =>
+      x >= inner.left && x <= inner.right && y >= inner.top && y <= inner.bottom;
+    const clamp = ([x, y]: [number, number]): [number, number] => [
+      Math.min(Math.max(x, inner.left), inner.right),
+      Math.min(Math.max(y, inner.top), inner.bottom),
+    ];
+    let at = px(laid.x, nameRise(laid.shape, laid.place.name) + 0.45, laid.z);
+    const shape = px(laid.x, 0, laid.z);
+    const seen =
+      shape[0] >= r.left && shape[0] <= r.right && shape[1] >= r.top && shape[1] <= r.bottom;
+    if (seen) at = clamp(at);
+    else {
+      // Along the member's line, from the member to the holding: where it
+      // enters the rectangle.
+      const line = (memberRoutes.get(part) ?? []).find(
+        (m) =>
+          Math.abs(m.to[0] - laid.x) < 1e-6 && Math.abs(m.to[1] - laid.z) < 1e-6,
+      );
+      const pts = line ? [...line.route].reverse().map(([x, z]) => px(x, 0.03, z)) : [];
+      let entry: [number, number] | null = null;
+      for (let i = 1; i < pts.length && !entry; i++) {
+        const [a, b] = [pts[i - 1], pts[i]];
+        if (!inside(b)) continue;
+        // The segment's first point inside, by halving.
+        let lo = 0;
+        let hi = 1;
+        for (let k = 0; k < 20; k++) {
+          const m = (lo + hi) / 2;
+          const p: [number, number] = [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m];
+          if (inside(p)) hi = m;
+          else lo = m;
+        }
+        entry = inside(a)
+          ? a
+          : [a[0] + (b[0] - a[0]) * hi, a[1] + (b[1] - a[1]) * hi];
+      }
+      at = entry ?? clamp(at);
+    }
+    div.style.transform = `translate(${Math.round(box.left + at[0])}px, ${Math.round(box.top + at[1])}px) translate(-50%, -50%)`;
+  });
+  return null;
+}
+
 function PlaceShape({
   part,
   laid,
   color,
   names,
   unused,
-  inStory,
   acting,
   took,
   now,
@@ -615,8 +730,6 @@ function PlaceShape({
   names: InsideName[];
   /** A story is on and this member takes no part in it: quiet, no name. */
   unused: boolean;
-  /** A story is on: the step at the playhead is named in a tag of one size. */
-  inStory: boolean;
   /** Its step is the line at the playhead. */
   acting: boolean;
   /** The steps it reported in the operation at the playhead so far, if it took part. */
@@ -673,16 +786,6 @@ function PlaceShape({
         )}
         <meshBasicMaterial color={tint} toneMapped={false} />
       </mesh>
-      {inStory && acting && now && (
-        // Over its name, away from the holdings in front: it reads at any
-        // distance, where the name and step lines on the disc may not.
-        <Tag
-          position={[0, nameRise(shape, place.name) + 0.45, 0]}
-          className="now-line"
-        >
-          {place.name} › {now}
-        </Tag>
-      )}
       {own && !unused && (
         <group userData={{ sized: place.name, role: "name" }}>
           <PlaceName
