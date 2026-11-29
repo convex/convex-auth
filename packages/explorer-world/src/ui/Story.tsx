@@ -479,8 +479,6 @@ export function Story() {
           className="close"
           onClick={() => {
             stopBeats();
-            // A stop's framing still waiting is the story's: it goes too.
-            cancelChangeFrame();
             useStory.setState({
               story: null,
               at: -1,
@@ -571,7 +569,8 @@ export function Story() {
           This stop is about another part; the view is left as it is.
         </p>
       )}
-      {b?.line && !elsewhere && staged && openedOn !== staged && (
+      {/* While "Play to next" frames each line, the view is the story's. */}
+      {b?.line && !elsewhere && !beat && staged && openedOn !== staged && (
         <p className="left">
           You have left this stop's view.{" "}
           <button
