@@ -3,3 +3,6 @@
 
 # shims written by packages/docs/scripts/generate-api-reference.mjs
 /.api-entrypoints
+
+# copied from the repo root by the prepack script, so that the package ships it
+/README.md
