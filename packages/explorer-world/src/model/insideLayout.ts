@@ -915,3 +915,131 @@ export function insideNames(lay: InsideLayout): InsideName[] {
   }
   return out;
 }
+
+/** A point on a disc (m, from its centre): x, z. */
+export type DiscPoint = [number, number];
+
+/**
+ * The elevations (degrees) the lines keep clear of text from: the opened
+ * view's (`UP`), the one the story frames from first (`storyFocus.ts`) and
+ * the layout keeps the names apart from. Lower, a text block covers so much
+ * of the disc behind it that the rows of holdings close off.
+ */
+const VIEW_ELEVATIONS = [(Math.atan2(UP.z, UP.y) * 180) / Math.PI];
+
+/** How far a line keeps from a holding's text (m). */
+const TEXT_CLEARANCE = 0.08;
+
+/** An area of the disc: min x, min z, max x, max z. */
+type Area = [number, number, number, number];
+
+/**
+ * Where a holding's text stands over the disc, as seen from the
+ * elevations above: a text block stands `rise` over its shape and faces
+ * the camera, so on the window it covers the disc behind its shape.
+ */
+export function heldTextAreas(lay: InsideLayout): Area[] {
+  return lay.held.map((h) => {
+    let near = -Infinity;
+    let far = Infinity;
+    for (const deg of VIEW_ELEVATIONS) {
+      const a = (deg * Math.PI) / 180;
+      const [up, back] = [Math.cos(a), Math.sin(a)];
+      // On the window plane, v = up·y − back·z; the disc (y = 0) is at −back·z.
+      const top = up * h.rise + h.height / 2;
+      const bottom = up * h.rise - h.height / 2;
+      far = Math.min(far, h.z - top / back);
+      near = Math.max(near, h.z - bottom / back);
+    }
+    const m = TEXT_CLEARANCE;
+    return [h.x - h.width / 2 - m, far - m, h.x + h.width / 2 + m, near + m];
+  });
+}
+
+/** Whether the segment p→q passes through the inside of `a` (Liang–Barsky). */
+function crosses(p: DiscPoint, q: DiscPoint, a: Area): boolean {
+  const e = 1e-4;
+  const [dx, dz] = [q[0] - p[0], q[1] - p[1]];
+  // Each side: k·t ≤ room, for the point p + t·(q − p).
+  const sides: [number, number][] = [
+    [-dx, p[0] - (a[0] + e)],
+    [dx, a[2] - e - p[0]],
+    [-dz, p[1] - (a[1] + e)],
+    [dz, a[3] - e - p[1]],
+  ];
+  let t0 = 0;
+  let t1 = 1;
+  for (const [k, room] of sides) {
+    if (Math.abs(k) < 1e-12) {
+      if (room < 0) return false;
+      continue;
+    }
+    const t = room / k;
+    if (k < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 >= t1) return false;
+  }
+  return t1 - t0 > 1e-6;
+}
+
+const inside = (p: DiscPoint, a: Area) =>
+  p[0] > a[0] && p[0] < a[2] && p[1] > a[1] && p[1] < a[3];
+
+/**
+ * A line over an opened part's disc from `from` to `to` that passes
+ * through no holding's text, as seen from the opened view: the
+ * shortest way around the text blocks, by their corners, on the disc
+ * (within `radius`). Text that covers an end of it cannot be gone around,
+ * and is not. Straight when there is no way around.
+ */
+export function heldRoute(
+  lay: InsideLayout,
+  from: DiscPoint,
+  to: DiscPoint,
+  radius: number,
+): DiscPoint[] {
+  const areas = heldTextAreas(lay).filter(
+    (a) => !inside(from, a) && !inside(to, a),
+  );
+  const clear = (p: DiscPoint, q: DiscPoint) =>
+    areas.every((a) => !crosses(p, q, a));
+  if (clear(from, to)) return [from, to];
+  const e = 0.02;
+  const corners: DiscPoint[] = areas
+    .flatMap((a): DiscPoint[] => [
+      [a[0] - e, a[1] - e],
+      [a[2] + e, a[1] - e],
+      [a[0] - e, a[3] + e],
+      [a[2] + e, a[3] + e],
+    ])
+    .filter(
+      (c) =>
+        Math.hypot(c[0], c[1]) <= radius && areas.every((a) => !inside(c, a)),
+    );
+  const nodes: DiscPoint[] = [from, to, ...corners];
+  const dist = nodes.map(() => Infinity);
+  const prev = nodes.map(() => -1);
+  const done = nodes.map(() => false);
+  dist[0] = 0;
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < nodes.length; i++)
+      if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || u === 1) break;
+    done[u] = true;
+    for (let v = 0; v < nodes.length; v++) {
+      if (done[v] || !clear(nodes[u], nodes[v])) continue;
+      const d =
+        dist[u] +
+        Math.hypot(nodes[v][0] - nodes[u][0], nodes[v][1] - nodes[u][1]);
+      if (d < dist[v]) {
+        dist[v] = d;
+        prev[v] = u;
+      }
+    }
+  }
+  if (dist[1] === Infinity) return [from, to];
+  const path: DiscPoint[] = [];
+  for (let i = 1; i >= 0; i = prev[i]) path.unshift(nodes[i]);
+  return path;
+}

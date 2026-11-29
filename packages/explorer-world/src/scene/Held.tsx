@@ -31,6 +31,7 @@ import type {
   PartHoldings,
 } from "../model/holdings.ts";
 import {
+  heldRoute,
   HELD_SHAPE,
   HELD_SIZE,
   NAME_GROW,
@@ -170,6 +171,7 @@ export function Held({
             />
             <HeldLines
               part={part}
+              lay={lay}
               laid={laid}
               h={h}
               changed={changed}
@@ -437,6 +439,7 @@ function Change({
  */
 function HeldLines({
   part,
+  lay,
   laid,
   h,
   changed,
@@ -447,6 +450,7 @@ function HeldLines({
   keep,
 }: {
   part: string;
+  lay: InsideLayout;
   laid: LaidHeld;
   h: HoldingAt;
   changed: boolean;
@@ -515,10 +519,10 @@ function HeldLines({
       {out.map((l) => (
         <group key={l.key}>
           <Line
-            points={[
-              [laid.x, LINE_Y, laid.z],
-              [l.to[0], LINE_Y, l.to[1]],
-            ]}
+            // Around the holdings' text, never through it.
+            points={heldRoute(lay, [laid.x, laid.z], l.to, radius).map(
+              ([x, z]) => [x, LINE_Y, z] as [number, number, number],
+            )}
             color={l.color}
             lineWidth={l.width}
             dashed={l.dashed}
@@ -640,10 +644,12 @@ function AgreeMark({
     <>
       {words && (
         <Line
-          points={[
-            [a.x + 0.3, LINE_Y + 0.02, a.z],
-            [b.x - 0.3, LINE_Y + 0.02, b.z],
-          ]}
+          points={heldRoute(
+            lay,
+            [a.x + 0.3, a.z],
+            [b.x - 0.3, b.z],
+            lay.radius,
+          ).map(([x, z]) => [x, LINE_Y + 0.02, z] as [number, number, number])}
           color={words.color}
           lineWidth={words.width}
           dashed={words.dashed}

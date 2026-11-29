@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
   HELD_REACH,
+  heldRoute,
   heldSlots,
+  heldTextAreas,
   layInside,
   nameBoxes,
   SHAPE_SIZE,
@@ -76,6 +78,63 @@ function roomy(lay: InsideLayout, id: string) {
   }
 }
 
+/**
+ * No line from a holding, to any point of the rim or to any member, nor
+ * between the pair that agree, runs through a holding's text.
+ */
+function linesClear(lay: InsideLayout) {
+  const areas = heldTextAreas(lay);
+  const through = (path: [number, number][]) => {
+    const [from, to] = [path[0], path.at(-1)!];
+    const ends = (a: number[]) =>
+      [from, to].some(
+        (p) => p[0] > a[0] && p[0] < a[2] && p[1] > a[1] && p[1] < a[3],
+      );
+    for (let i = 1; i < path.length; i++)
+      for (let k = 1; k < 40; k++) {
+        const t = k / 40;
+        const x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t;
+        const z = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t;
+        const hit = areas.findIndex(
+          (a) =>
+            !ends(a) &&
+            x > a[0] + 1e-3 &&
+            x < a[2] - 1e-3 &&
+            z > a[1] + 1e-3 &&
+            z < a[3] - 1e-3,
+        );
+        if (hit >= 0) return lay.held[hit].slot.id;
+      }
+    return null;
+  };
+  const bad: string[] = [];
+  for (const h of lay.held) {
+    const ends: [string, [number, number]][] = lay.places.map((p) => [
+      p.place.name,
+      [p.x, p.z],
+    ]);
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * 2 * Math.PI;
+      ends.push([
+        `rim ${k * 15}°`,
+        [lay.radius * Math.cos(a), lay.radius * Math.sin(a)],
+      ]);
+    }
+    for (const [name, to] of ends) {
+      const hit = through(heldRoute(lay, [h.x, h.z], to, lay.radius));
+      if (hit) bad.push(`${h.slot.id} → ${name} through ${hit}`);
+    }
+  }
+  for (const g of lay.agree) {
+    const [a, b] = g.pair.map((id) => lay.held.find((x) => x.slot.id === id)!);
+    const hit = through(
+      heldRoute(lay, [a.x + 0.3, a.z], [b.x - 0.3, b.z], lay.radius),
+    );
+    if (hit) bad.push(`${g.pair.join(" + ")} through ${hit}`);
+  }
+  expect(bad).toEqual([]);
+}
+
 describe("an opened part's names have room", () => {
   for (const [id, inside] of parts) {
     const lay = layInside(inside);
@@ -137,6 +196,7 @@ describe("what the session manager holds has room", () => {
       // The keys and the lock the structure names are not drawn again.
       expect(lay.holds).toEqual([]);
       roomy(lay, SM);
+      linesClear(lay);
     });
   }
 });
