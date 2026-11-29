@@ -8,11 +8,12 @@
  * playhead. An operation's own line is left to its traveller, which is
  * named at the rim already (`Operations.tsx`).
  */
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
+import { Vector3 } from "three";
 import { useRef, useState } from "react";
 import { usePlayback } from "../store.ts";
 import { placementOf } from "./look.ts";
-import { playheadLine, rimToward } from "./storyFocus.ts";
+import { freeRect, playheadLine, rimToward } from "./storyFocus.ts";
 import { Tag } from "./Tag.tsx";
 
 interface Shown {
@@ -22,9 +23,13 @@ interface Shown {
   color: string;
 }
 
+const seen = new Vector3();
+
 export function RimLine() {
   const [shown, setShown] = useState<Shown | null>(null);
   const last = useRef(0);
+  const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
   useFrame(({ clock }) => {
     if (clock.elapsedTime - last.current < 0.1) return;
     last.current = clock.elapsedTime;
@@ -32,7 +37,7 @@ export function RimLine() {
     const line = open ? playheadLine() : null;
     const who = line?.reporter;
     const p = who ? placementOf(who) : null;
-    const next =
+    let next: Shown | null =
       open && line && who && p && who !== open && line.mark !== "op"
         ? {
             key: `${open}|${line.id}`,
@@ -41,6 +46,27 @@ export function RimLine() {
             color: p.color,
           }
         : null;
+    // Only where the words stand whole in the free rectangle: over the
+    // story's caption or the strip they would hide what they explain.
+    if (next) {
+      const rect = freeRect();
+      seen
+        .set(...next.at)
+        .setY(next.at[1] + 0.5)
+        .project(camera);
+      const x = ((seen.x + 1) / 2) * size.width;
+      const y = ((1 - seen.y) / 2) * size.height;
+      const half = (next.text.length * 8.6 + 28) / 2;
+      if (
+        rect &&
+        (seen.z > 1 ||
+          x - half < rect.left ||
+          x + half > rect.right ||
+          y - 16 < rect.top ||
+          y + 16 > rect.bottom)
+      )
+        next = null;
+    }
     if (next?.key !== shown?.key) setShown(next);
   });
   if (!shown) return null;

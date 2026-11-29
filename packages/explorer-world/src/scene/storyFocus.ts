@@ -6,21 +6,33 @@
  * ({@link changeAt}): the member whose code reported the stop's line (the
  * sites the recording says wrote it), the holdings that line set
  * (`model/holdings.ts`), and the points of the rim where a lit line of the
- * map meets the disc for it. A line another part reported changes nothing
- * in the open part: the camera goes to the rim on that part's side.
+ * map meets the disc for it. A line another part reported that changes
+ * nothing in the open part frames the whole part, with that line's words
+ * at the rim on that part's side.
  *
- * {@link frameChange} is the one action that frames a change: close enough
- * that its names read (within the distance at which the disc's names stop
- * growing, `NAME_GROW`), from the story's one direction, eased. The story
- * driver ({@link useStoryFocus}) calls it at every stop shown while
- * "Camera follows the story" is on, and once for "Go there": a stop that
- * first opens its part shows the whole part for a moment first.
+ * {@link frameChange} is the one action that frames a change: from the
+ * opened part's one direction, with all of it whole in the free rectangle
+ * of the window ({@link changeRect}), at the distance where its names are
+ * the sizes {@link readSize} gives, eased. The story driver
+ * ({@link useStoryFocus}) calls it at every stop shown while "Camera
+ * follows the story" is on, and once for "Go there"; the story's first
+ * visit to a part shows the whole part for a moment first.
  */
 import { useFrame } from "@react-three/fiber";
 import type { CameraControls } from "@react-three/drei";
 import { useEffect } from "react";
 import { PerspectiveCamera, Vector3, type Camera } from "three";
-import { NAME_GROW, NAME_SIZE, nameBoxes } from "../model/insideLayout.ts";
+import {
+  HELD_SIZE,
+  NAME_GROW,
+  NAME_SIZE,
+  nameBoxes,
+  nameRise,
+  placeNameSize,
+  shapeHeight,
+  titleAt,
+} from "../model/insideLayout.ts";
+import { keptScale } from "./Label.tsx";
 import { lineAt, playByPlayOf, type PlayLine } from "../model/playByPlay.ts";
 import { bindStory } from "../model/story.ts";
 import { done, heldAt, layoutOf, setsHolding } from "../insides.ts";
@@ -49,6 +61,8 @@ export interface Change {
   rim: Vector3[];
   /** The part that acted, when it is not the open one. */
   from: string | null;
+  /** The words at the rim for that part's line (`RimLine.tsx`). */
+  words?: string;
 }
 
 /** The rim of `part`'s disc on the side toward `other` (world). */
@@ -92,7 +106,10 @@ export function changeAt(line: PlayLine, part: string): Change {
     if (m.part === part && m.other !== part && line.parts.includes(m.other))
       rim.push(new Vector3(...m.at));
   if (from && !rim.length) rim.push(rimToward(part, from));
-  return { part, places, sites, holdings, rim, from };
+  const words =
+    actor && line.mark !== "op" ? `${line.who} · ${line.text}` : undefined;
+  if (words && !rim.length) rim.push(rimToward(part, actor!));
+  return { part, places, sites, holdings, rim, from, words };
 }
 
 /** Whether a change has anything to frame. */
@@ -100,20 +117,26 @@ export const hasChange = (c: Change) =>
   c.places.length + c.sites.length + c.holdings.length + c.rim.length > 0;
 
 /**
- * The least height of a name on the window, as a share of the window's
- * height: 13 px of 810 (and so more than 16 px of 1139).
+ * The size of a framed name or value on the window (px): from 13 to 22 px
+ * on a window 810 px high, from 16 to 26 px on one 1139 px high, in
+ * proportion between and beyond.
  */
-const READ_SHARE = 13 / 810;
-/**
- * The farthest the camera stands from a change (m) with `fov`: a member's
- * name, the smallest name on the disc, grown as it is from there
- * (`NAME_GROW`), at {@link READ_SHARE}.
- */
-const readFrom = (fov: number) =>
-  (NAME_SIZE.member * NAME_GROW) /
-  (2 * Math.tan(((fov / 2) * Math.PI) / 180) * READ_SHARE);
-/** No nearer than this (m): what is around the change stays in view. */
-const NEAREST = 5.5;
+export function readSize(height: number): { least: number; most: number } {
+  const t = (height - 810) / (1139 - 810);
+  return { least: 13 + 3 * t, most: 22 + 4 * t };
+}
+
+/** How the disc's names grow with distance (`Inside.tsx`, `Held.tsx`). */
+const GROW = { distance: 5, max: NAME_GROW };
+
+/** Away from the window's middle a name is drawn this much larger (measured). */
+const OFF_AXIS = 1.05;
+
+/** The height on the window (px) of a name of `size` (m) seen from `d` (m). */
+const shownSize = (size: number, d: number, fov: number, height: number) =>
+  (OFF_AXIS * size * keptScale(d, GROW) * height) /
+  (2 * d * Math.tan(((fov / 2) * Math.PI) / 180));
+
 /** How fast the camera glides to a change: about 0.8 s. */
 const GLIDE = 0.22;
 /** The camera's usual smoothing (`CameraRig.tsx`). */
@@ -133,46 +156,135 @@ export function bindCamera(b: Bound | null) {
   bound = b;
 }
 
-/** The names and points of a change that must be on the window. */
-function changeNames(c: Change): (FitName & { core: boolean })[] {
+/**
+ * The free rectangle of the canvas for a change (px): the opened part's
+ * (right of the left column, above the strip and the controls), and under
+ * the row of the Home button and the legend's chip.
+ */
+export function changeRect(box: DOMRect, rect: Rect): Rect {
+  let top = rect.top;
+  for (const sel of ["div.camera.panel", ".legend"]) {
+    const r = document.querySelector(sel)?.getBoundingClientRect();
+    if (r && r.height) top = Math.max(top, r.bottom - box.top + 12);
+  }
+  return { ...rect, top };
+}
+
+/** The free rectangle of the canvas for a change now (px), once the rig is bound. */
+export function freeRect(): Rect | null {
+  const b = bound;
+  if (!b) return null;
+  const box = b.canvas.getBoundingClientRect();
+  return changeRect(box, b.rect(box));
+}
+
+/**
+ * What of a change must be whole on the window: the acting member's
+ * shape, name and step lines; each changed holding's shape, name and
+ * value (the line between them runs from one to the other).
+ */
+function changeNames(c: Change): FitName[] {
   const lay = layoutOf(c.part);
   if (!lay) return [];
   const centre = discCentre(c.part);
+  const at = (x: number, y: number, z: number) =>
+    centre.clone().add(new Vector3(x, y, z));
   const want = new Set([...c.places, ...c.holdings.map((h) => `held:${h}`)]);
-  const out = nameBoxes(lay, titleOf(c.part))
+  const out: FitName[] = nameBoxes(lay, titleOf(c.part))
     .filter((b) => b.of !== null && want.has(b.of))
     .map((b) => ({
-      at: centre.clone().add(new Vector3(b.x, b.y, b.z)),
+      at: at(b.x, b.y, b.z),
       halfWidth: b.halfWidth,
       rise: b.height / 2,
-      core: b.of!.startsWith("held:"),
     }));
-  // A holding's shape under its block, a place's shape under its name.
   for (const h of lay.held)
     if (c.holdings.includes(h.slot.id))
+      out.push({ at: at(h.x, 0, h.z), halfWidth: 0.3, rise: 0.3 });
+  for (const p of lay.places)
+    if (c.places.includes(p.place.id))
       out.push({
-        at: centre.clone().add(new Vector3(h.x, 0, h.z)),
-        halfWidth: 0.3,
-        rise: 0,
-        core: true,
+        at: at(p.x, 0, p.z),
+        halfWidth: p.ring + 0.1,
+        rise: shapeHeight(p.shape),
       });
   for (const s of lay.sites)
     if (c.sites.includes(s.id))
-      out.push({
-        at: centre.clone().add(new Vector3(s.x, 0, s.z)),
-        halfWidth: 0.2,
-        rise: 0.2,
-        core: false,
-      });
-  // A point of the rim, with room for the words that stand there.
-  for (const p of c.rim)
-    out.push({
-      at: p.clone().setY(p.y + 0.4),
-      halfWidth: 1.2,
-      rise: 0.4,
-      core: true,
-    });
+      out.push({ at: at(s.x, 0, s.z), halfWidth: 0.15, rise: 0.15 });
   return out;
+}
+
+/**
+ * The whole opened part, as its opened view frames it, with the words
+ * that stand at its rim for another part's line (`RimLine.tsx`).
+ */
+function wholeNames(c: Change): FitName[] {
+  const lay = layoutOf(c.part);
+  if (!lay) return [];
+  const centre = discCentre(c.part);
+  const out: FitName[] = nameBoxes(lay, titleOf(c.part)).map((b) => ({
+    at: centre.clone().add(new Vector3(b.x, b.y, b.z)),
+    halfWidth: b.halfWidth,
+    rise: b.height / 2,
+  }));
+  return out;
+}
+
+/** A name framed, where it stands and its size before it grows (m). */
+interface Sized {
+  at: Vector3;
+  size: number;
+}
+
+/** The framed names of a change, with their sizes: what must read. */
+function sizedNames(c: Change): Sized[] {
+  const lay = layoutOf(c.part);
+  if (!lay) return [];
+  const centre = discCentre(c.part);
+  const at = (x: number, y: number, z: number) =>
+    centre.clone().add(new Vector3(x, y, z));
+  const out: Sized[] = [];
+  for (const p of lay.places)
+    if (c.places.includes(p.place.id))
+      out.push({
+        at: at(p.x, nameRise(p.shape, p.place.name), p.z),
+        size: placeNameSize(p.shape),
+      });
+  for (const h of lay.held)
+    if (c.holdings.includes(h.slot.id)) {
+      out.push({ at: at(h.x, h.rise, h.z), size: HELD_SIZE.name });
+      out.push({ at: at(h.x, h.rise, h.z), size: HELD_SIZE.value });
+    }
+  return out;
+}
+
+/** The most a part's title may be on the window (px). */
+const TITLE_MOST = 32;
+
+/**
+ * How far a pose is from the sizes a framed name should have: none when
+ * every name is between the least and the most ({@link readSize}) and the
+ * title is at most {@link TITLE_MOST}. Too small counts twice: reading
+ * comes first.
+ */
+function sizeMiss(
+  eye: Vector3,
+  names: Sized[],
+  title: Sized | null,
+  fov: number,
+  height: number,
+): number {
+  const { least, most } = readSize(height);
+  let miss = 0;
+  for (const n of names) {
+    const px = shownSize(n.size, eye.distanceTo(n.at), fov, height);
+    miss +=
+      (2 * Math.max(0, least - px)) / least + Math.max(0, px - most) / most;
+  }
+  if (title) {
+    const px = shownSize(title.size, eye.distanceTo(title.at), fov, height);
+    miss += Math.max(0, px - TITLE_MOST) / TITLE_MOST;
+  }
+  return miss;
 }
 
 const ndc = new Vector3();
@@ -183,6 +295,7 @@ function onWindow(
   eye: Vector3,
   target: Vector3,
   camera: Camera,
+  edge = 0.9,
 ): boolean {
   if (!(camera instanceof PerspectiveCamera)) return true;
   const cam = camera.clone();
@@ -190,26 +303,21 @@ function onWindow(
   cam.lookAt(target);
   cam.updateMatrixWorld();
   ndc.copy(p).project(cam);
-  return ndc.z < 1 && Math.abs(ndc.x) < 0.85 && Math.abs(ndc.y) < 0.85;
+  return ndc.z < 1 && Math.abs(ndc.x) < edge && Math.abs(ndc.y) < edge;
 }
-
-/** Directions a change is seen from: the opened part's, then lower, to see deeper across the disc. */
-const ELEVATIONS = [null, 38, 28];
-
-const direction = (deg: number | null) => {
-  if (deg === null) return openDirection(STORY_HEADING);
-  const a = (deg * Math.PI) / 180;
-  return new Vector3(0, Math.sin(a), Math.cos(a)).normalize();
-};
 
 /**
  * Where the camera stands to frame a change, or null when there is nothing
- * to frame. Every name of the change on the window, the disc's middle too
- * (off the window, the part would close: `openRule.ts`), and no name
- * farther than it reads from ({@link readFrom}). When the member and what
- * it changed stand too far apart to read both, from the opened part's
- * direction or lower, the camera frames what changed: the holdings, or the
- * rim.
+ * to frame. Always from the opened part's direction (`openDirection`):
+ * only the point looked at and the distance change.
+ *
+ * - A change inside the part: all of it whole in `rect`, from as near as
+ *   its names stay at most the largest size ({@link readSize}); farther
+ *   when that is what it takes for all of it to be on the window.
+ * - A line of another part only: the whole part, with the words at its rim.
+ *
+ * The disc's middle stays on the window either way: off it, the part would
+ * close (`openRule.ts`).
  */
 export function changeFrame(
   c: Change,
@@ -218,69 +326,147 @@ export function changeFrame(
   height: number,
   rect: Rect,
 ): { position: Vector3; target: Vector3 } | null {
-  const all = changeNames(c);
-  if (!all.length) return null;
-  const fov = camera instanceof PerspectiveCamera ? camera.fov : 42;
-  const read = readFrom(fov);
+  const inside = c.places.length + c.sites.length + c.holdings.length > 0;
   const centre = discCentre(c.part);
-  const fit = (list: FitName[], dir: Vector3) => {
-    const frame = (l: FitName[]) => {
-      const mid = l
-        .reduce((s, n) => s.add(n.at), new Vector3())
-        .divideScalar(l.length);
-      const f = frameOpen(mid, 0.3, dir, fov, width, height, rect, l);
-      const d = Math.max(f.position.distanceTo(f.target), NEAREST);
-      return {
-        position: f.target.clone().addScaledVector(dir, d),
-        target: f.target,
-      };
-    };
-    let f = frame(list);
-    if (!onWindow(centre, f.position, f.target, camera))
-      f = frame([...list, { at: centre, halfWidth: 0, rise: 0 }]);
-    const far = Math.max(...list.map((n) => n.at.distanceTo(f.position)));
-    return { ...f, far };
+  const base = inside ? changeNames(c) : wholeNames(c);
+  if (!base.length) return null;
+  const fov = camera instanceof PerspectiveCamera ? camera.fov : 42;
+  const dir = openDirection(STORY_HEADING);
+  const tan = Math.tan(((fov / 2) * Math.PI) / 180);
+  // The words at the rim keep one size on the window (16 px, about 8.6 px
+  // a letter): as wide on the ground as that is from distance `d`.
+  const words = (d: number): FitName[] => {
+    if (!c.words) return [];
+    const perPx = (2 * d * tan) / height;
+    return c.rim.map((p) => ({
+      at: p.clone().setY(p.y + 0.5),
+      halfWidth: ((c.words!.length * 8.6 + 28) / 2) * perPx,
+      rise: 18 * perPx,
+    }));
   };
-  const core = all.filter((n) => n.core);
-  let best: ReturnType<typeof fit> | null = null;
-  for (const list of [all, core]) {
-    if (!list.length) continue;
-    for (const deg of ELEVATIONS) {
-      const f = fit(list, direction(deg));
-      if (f.far <= read) return f;
-      if (!best || f.far < best.far) best = f;
+  let names = base;
+  const frame = (list: FitName[]) => {
+    const mid = inside
+      ? list
+          .reduce((s, n) => s.add(n.at), new Vector3())
+          .divideScalar(list.length)
+      : centre;
+    const radius = inside ? 0.3 : discRadius(c.part);
+    const f = frameOpen(mid, radius, dir, fov, width, height, rect, list);
+    return { target: f.target, d: f.position.distanceTo(f.target) };
+  };
+  let f = frame(names);
+  // The words of another part's line are framed when they are all there
+  // is: inside, the change itself comes first.
+  if (c.words && !inside) {
+    names = [...base, ...words(f.d)];
+    f = frame(names);
+    names = [...base, ...words(f.d)];
+    f = frame(names);
+  }
+  const eye = (d: number) => f.target.clone().addScaledVector(dir, d);
+  if (!onWindow(centre, eye(f.d), f.target, camera))
+    f = frame([...names, { at: centre, halfWidth: 0, rise: 0 }]);
+  if (!inside) return { position: eye(f.d), target: f.target };
+  // From as near as all of it fits, out: the nearest distance at which
+  // the names read best. Farther than the fit, all of it stays on the
+  // window, drawn in toward the point looked at.
+  const sized = sizedNames(c);
+  const lay = layoutOf(c.part);
+  const title = lay
+    ? {
+        at: centre
+          .clone()
+          .add(new Vector3(0, titleAt(lay.radius).y, titleAt(lay.radius).z)),
+        size: NAME_SIZE.title,
+      }
+    : null;
+  let best = f.d;
+  let bestMiss = Infinity;
+  for (let d = f.d; d <= f.d + 40; d *= 1.02) {
+    const e = eye(d);
+    const shownTitle =
+      title && onWindow(title.at, e, f.target, camera, 1.05) ? title : null;
+    const miss = sizeMiss(e, sized, shownTitle, fov, height);
+    if (miss < bestMiss - 1e-6) {
+      bestMiss = miss;
+      best = d;
     }
   }
-  return best;
+  const e = eye(best);
+  lastSearch = {
+    fit: f.d,
+    best,
+    names: sized.map((n) => shownSize(n.size, e.distanceTo(n.at), fov, height)),
+    title:
+      title && onWindow(title.at, e, f.target, camera, 1.05)
+        ? shownSize(title.size, e.distanceTo(title.at), fov, height)
+        : null,
+  };
+  return { position: e, target: f.target };
 }
 
+/** For scripted checks: how the last change's distance was chosen. */
+let lastSearch: unknown = null;
+
 let restore: ReturnType<typeof setTimeout> | null = null;
+/** A glide to a change is under way. */
+let gliding = false;
 
 /**
- * Frames a change: the camera glides close to it, eased, in about 0.8 s.
- * False when the part is not open or there is nothing of it to frame.
+ * Frames a change: the camera glides to it, eased, in about 0.8 s. False
+ * when the part is neither open nor being opened, or there is nothing of
+ * it to frame. The one call that frames a change: the story's stops use
+ * it, and so can anything that steps through reported lines.
  */
 export function frameChange(c: Change): boolean {
   const b = bound;
-  if (!b || usePlayback.getState().open !== c.part || !hasChange(c))
+  const s = usePlayback.getState();
+  if (!b || (s.open !== c.part && s.openedOn !== c.part) || !hasChange(c))
     return false;
   const box = b.canvas.getBoundingClientRect();
-  const f = changeFrame(c, b.camera, box.width, box.height, b.rect(box));
+  const rect = changeRect(box, b.rect(box));
+  const f = changeFrame(c, b.camera, box.width, box.height, rect);
   if (!f) return false;
   pending = null;
   const ctl = b.controls;
   ctl.smoothTime = GLIDE;
+  gliding = true;
   if (restore) clearTimeout(restore);
   restore = setTimeout(() => {
     ctl.smoothTime = USUAL;
     restore = null;
+    gliding = false;
   }, 1600);
   const { position: p, target: t } = f;
+  // The part stays opened from here (`openRule.ts` keeps it within its
+  // reach): the change's view is now the one it was opened to.
+  usePlayback.setState({ openedReach: p.distanceTo(discCentre(c.part)) });
   void ctl.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, true);
+  const lay = layoutOf(c.part);
+  const now = usePlayback.getState().time;
   (globalThis as { explorerChange?: unknown }).explorerChange = {
     ...c,
     rim: c.rim.map((v) => v.toArray()),
     distance: p.distanceTo(t),
+    rect,
+    search: lastSearch,
+    // The words framed, for a scripted check of their boxes on the window.
+    steps: [
+      ...new Set(
+        c.sites.map((id) => lay?.sites.find((x) => x.id === id)?.step ?? id),
+      ),
+    ],
+    title: titleOf(c.part).label,
+    texts: [
+      ...c.places.map(
+        (id) => lay?.places.find((x) => x.place.id === id)?.place.name ?? id,
+      ),
+      ...c.holdings.flatMap((id) => {
+        const h = heldAt(c.part, id, now);
+        return h ? [h.name, h.text] : [];
+      }),
+    ],
   };
   return true;
 }
@@ -294,9 +480,19 @@ let pending: {
   frames: number;
 } | null = null;
 
-/** The viewer took the camera: no change waits to be framed. */
+/**
+ * The viewer took the camera, or left the story: no change waits to be
+ * framed, and a glide to one stops where it is.
+ */
 export function cancelChangeFrame() {
   pending = null;
+  const b = bound;
+  if (!b || !gliding) return;
+  gliding = false;
+  // Where it is now: `stop()` would finish the glide at once.
+  const p = b.controls.getPosition(new Vector3(), false);
+  const t = b.controls.getTarget(new Vector3(), false);
+  void b.controls.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, false);
 }
 
 /** How long the whole part is shown before the camera goes in (s). */
@@ -316,12 +512,23 @@ function shownLine(): PlayLine | null {
 /**
  * The story driver, run by the camera rig: at each stop shown (Next, Back,
  * arriving by "Play to next", "Go there"), the change it makes is framed.
+ * The story's first visit to a part shows the whole part first; later
+ * visits glide straight to the change.
  */
 export function useStoryFocus() {
   useEffect(() => {
     let at = useStory.getState().at;
     let flown = usePlayback.getState().flight?.seq ?? 0;
-    return usePlayback.subscribe((s, was) => {
+    let story = useStory.getState().story;
+    const visited = new Set<string>();
+    // Exit, or another story: nothing more is framed, nothing moves.
+    const off = useStory.subscribe((st) => {
+      if (st.story === story) return;
+      story = st.story;
+      visited.clear();
+      cancelChangeFrame();
+    });
+    const on = usePlayback.subscribe((s, was) => {
       if (s.listTo === was.listTo || !s.listTo) return;
       const st = useStory.getState();
       // Next, Back and arriving move the stop; "Go there" and "Back to
@@ -341,8 +548,14 @@ export function useStoryFocus() {
       const part = s.openedOn;
       const line = shownLine();
       if (!part || !line) return;
-      pending = { line, part, whole: opened, frames: 2 };
+      const first = !visited.has(part);
+      visited.add(part);
+      pending = { line, part, whole: opened && first, frames: 2 };
     });
+    return () => {
+      off();
+      on();
+    };
   }, []);
 
   let still = 0;
@@ -356,13 +569,17 @@ export function useStoryFocus() {
     last.copy(now);
     still = moving ? 0 : still + delta;
     const s = usePlayback.getState();
-    if (s.open !== pending.part) return;
     if (pending.frames > 0) {
       pending.frames--;
       return;
     }
-    // A stop that opened its part: the whole part first, for a moment.
-    if (pending.whole && (!s.openedArrived || still < WHOLE)) return;
+    // The story's first visit to a part: the whole part first, for a
+    // moment, once the camera is there.
+    if (
+      pending.whole &&
+      (s.open !== pending.part || !s.openedArrived || still < WHOLE)
+    )
+      return;
     const { line, part } = pending;
     pending = null;
     frameChange(changeAt(line, part));

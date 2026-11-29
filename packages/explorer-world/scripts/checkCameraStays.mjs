@@ -290,6 +290,10 @@ try {
     "turning the story's camera on moves nothing until the next Next",
   );
   await page.keyboard.press("]");
+  // The story's first visit to a part shows the whole part, then glides
+  // in to what the stop changes (`scene/storyFocus.ts`): two moves.
+  await settle();
+  await sleep(2500);
   const onNext = await settle();
   check(
     far(flipped, onNext) > 1,
