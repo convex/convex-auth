@@ -221,6 +221,42 @@ function wholeNames(part: string): FitName[] {
   }));
 }
 
+/**
+ * Where every word of the opened part `part` stands on the canvas (px):
+ * its title, holdings' words, members' names and step lines, as drawn
+ * (grown with distance). For what must not cover them (`RimLine.tsx`).
+ */
+export function discWordRects(
+  part: string,
+  camera: Camera,
+  width: number,
+  height: number,
+): Rect[] {
+  const lay = layoutOf(part);
+  if (!lay || !(camera instanceof PerspectiveCamera)) return [];
+  const centre = discCentre(part);
+  const tan = Math.tan(((camera.fov / 2) * Math.PI) / 180);
+  const out: Rect[] = [];
+  const p = new Vector3();
+  for (const b of nameBoxes(lay, titleOf(part))) {
+    p.copy(centre).add(new Vector3(b.x, b.y, b.z));
+    const d = p.distanceTo(camera.position);
+    p.project(camera);
+    if (p.z > 1) continue;
+    const x = ((p.x + 1) / 2) * width;
+    const y = ((1 - p.y) / 2) * height;
+    // Px per metre at the name, as it is drawn there.
+    const k = (OFF_AXIS * keptScale(d, GROW) * height) / (2 * d * tan);
+    out.push({
+      left: x - b.halfWidth * k,
+      right: x + b.halfWidth * k,
+      top: y - (b.height / 2) * k,
+      bottom: y + (b.height / 2) * k,
+    });
+  }
+  return out;
+}
+
 /** The part a stop looks at, as the story shows it (`Story.tsx`). */
 function stopPart(b: BoundStop): string | null {
   const name = b.stop.look?.part;

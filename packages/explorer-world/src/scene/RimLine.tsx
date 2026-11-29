@@ -7,73 +7,108 @@
  * would see nothing happen. They stand only while the line is at the
  * playhead. An operation's own line is left to its traveller, which is
  * named at the rim already (`Operations.tsx`).
+ *
+ * The tag is one element of the page placed each frame (like the "now"
+ * tag, `Inside.tsx`), whole in the free rectangle and never over the
+ * disc's words, the "now" tag or the heading (`model/rimTag.ts`). Where
+ * nothing fits it is not shown.
  */
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { usePlayback } from "../store.ts";
 import { placementOf } from "./look.ts";
-import { freeRect, playheadLine, rimToward } from "./storyFocus.ts";
-import { Tag } from "./Tag.tsx";
+import { storyMove } from "./focus.ts";
+import { discCentre } from "./Inside.tsx";
+import type { Rect } from "./homeFrame.ts";
+import { rimTagAt } from "../model/rimTag.ts";
+import type { Px } from "../model/nowTag.ts";
+import {
+  discWordRects,
+  freeRect,
+  playheadLine,
+  rimToward,
+} from "./storyFocus.ts";
 
-interface Shown {
-  key: string;
-  at: [number, number, number];
-  text: string;
-  color: string;
-}
-
-const seen = new Vector3();
+/** The tag as last placed, for scripts: its words, box and what it keeps clear of. */
+let placed: { text: string; at: Px; half: Px; keep: Rect[] } | null = null;
+(window as unknown as { explorerRimTag: () => typeof placed }).explorerRimTag =
+  () => placed;
 
 export function RimLine() {
-  const [shown, setShown] = useState<Shown | null>(null);
-  const last = useRef(0);
+  const el = useRef<HTMLDivElement | null>(null);
   const camera = useThree((s) => s.camera);
-  const size = useThree((s) => s.size);
-  useFrame(({ clock }) => {
-    if (clock.elapsedTime - last.current < 0.1) return;
-    last.current = clock.elapsedTime;
+  const gl = useThree((s) => s.gl);
+  const v = useMemo(() => new Vector3(), []);
+  useEffect(() => {
+    const div = document.createElement("div");
+    div.className = "tag rim-line";
+    div.style.display = "none";
+    document.body.appendChild(div);
+    el.current = div;
+    return () => {
+      div.remove();
+      el.current = null;
+    };
+  }, []);
+  useFrame(() => {
+    const div = el.current;
+    if (!div) return;
+    const hide = () => {
+      div.style.display = "none";
+      placed = null;
+    };
     const open = usePlayback.getState().open;
     const line = open ? playheadLine() : null;
     const who = line?.reporter;
     const p = who ? placementOf(who) : null;
-    let next: Shown | null =
-      open && line && who && p && who !== open && line.mark !== "op"
-        ? {
-            key: `${open}|${line.id}`,
-            at: rimToward(open, who).toArray() as [number, number, number],
-            text: `${line.who} · ${line.text}`,
-            color: p.color,
-          }
-        : null;
-    // Only where the words stand whole in the free rectangle: over the
-    // story's caption or the strip they would hide what they explain.
-    if (next) {
-      const rect = freeRect();
-      seen
-        .set(...next.at)
-        .setY(next.at[1] + 0.5)
-        .project(camera);
-      const x = ((seen.x + 1) / 2) * size.width;
-      const y = ((1 - seen.y) / 2) * size.height;
-      const half = (next.text.length * 8.6 + 28) / 2;
-      if (
-        rect &&
-        (seen.z > 1 ||
-          x - half < rect.left ||
-          x + half > rect.right ||
-          y - 16 < rect.top ||
-          y + 16 > rect.bottom)
-      )
-        next = null;
+    const rect = freeRect();
+    if (
+      !open ||
+      !line ||
+      !who ||
+      !p ||
+      who === open ||
+      line.mark === "op" ||
+      !rect ||
+      storyMove.on
+    )
+      return hide();
+    const text = `${line.who} · ${line.text}`;
+    if (div.textContent !== text) div.textContent = text;
+    div.style.color = p.color;
+    // Measured where it stands, hidden until placed.
+    div.style.visibility = "hidden";
+    div.style.display = "";
+    const half: Px = [div.offsetWidth / 2, div.offsetHeight / 2];
+    const box = gl.domElement.getBoundingClientRect();
+    const px = (at: Vector3): Px | null => {
+      v.copy(at).project(camera);
+      if (v.z > 1) return null;
+      return [((v.x + 1) / 2) * box.width, ((1 - v.y) / 2) * box.height];
+    };
+    const keep: Rect[] = discWordRects(open, camera, box.width, box.height);
+    for (const sel of [".now-tag", ".room-sign"]) {
+      const r = document.querySelector(sel)?.getBoundingClientRect();
+      if (r && r.width && r.height)
+        keep.push({
+          left: r.left - box.left,
+          right: r.right - box.left,
+          top: r.top - box.top,
+          bottom: r.bottom - box.top,
+        });
     }
-    if (next?.key !== shown?.key) setShown(next);
+    const at = rimTagAt(
+      px(rimToward(open, who)),
+      px(discCentre(open)),
+      rect,
+      half,
+      keep,
+    );
+    if (!at) return hide();
+    div.style.transform = `translate(${Math.round(box.left + at[0])}px, ${Math.round(box.top + at[1])}px) translate(-50%, -50%)`;
+    div.style.visibility = "";
+    placed = { text, at, half, keep };
   });
-  if (!shown) return null;
-  const [x, y, z] = shown.at;
-  return (
-    <Tag position={[x, y + 0.5, z]} color={shown.color} className="rim-line">
-      {shown.text}
-    </Tag>
-  );
+  return null;
 }
