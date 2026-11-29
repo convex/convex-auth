@@ -8,10 +8,13 @@ import type { ReactNode } from "react";
 export function Tag({
   position,
   color,
+  className,
   children,
 }: {
   position?: [number, number, number];
   color?: string;
+  /** A kind of caption, styled beside `.tag` (`styles.css`). */
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -21,7 +24,7 @@ export function Tag({
       zIndexRange={[20, 0]}
       style={{ pointerEvents: "none" }}
     >
-      <div className="tag" style={{ color }}>
+      <div className={className ? `tag ${className}` : "tag"} style={{ color }}>
         {children}
       </div>
     </Html>

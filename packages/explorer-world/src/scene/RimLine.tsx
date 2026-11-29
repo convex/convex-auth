@@ -46,7 +46,7 @@ export function RimLine() {
   if (!shown) return null;
   const [x, y, z] = shown.at;
   return (
-    <Tag position={[x, y + 0.5, z]} color={shown.color}>
+    <Tag position={[x, y + 0.5, z]} color={shown.color} className="rim-line">
       {shown.text}
     </Tag>
   );

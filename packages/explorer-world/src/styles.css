@@ -598,6 +598,15 @@ button {
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
 }
 
+/* Another part's line at the open disc's rim: what the stop is about. */
+.tag.rim-line {
+  font-size: 16px;
+  padding: 6px 12px;
+  border: 1.5px solid currentColor;
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.6);
+  max-width: 560px;
+}
+
 /* What failed to load or draw. */
 .problems {
   top: 150px;
