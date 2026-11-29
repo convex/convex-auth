@@ -17,6 +17,12 @@ import { frameOpen, openDirection, type FitName } from "./openFrame.ts";
 import { nameBoxes, OPEN_UP_DISTANCE } from "../model/insideLayout.ts";
 import { layoutOf } from "../insides.ts";
 import { anchorPosition, placementOf } from "./look.ts";
+import {
+  bindCamera,
+  cancelChangeFrame,
+  STORY_HEADING,
+  useStoryFocus,
+} from "./storyFocus.ts";
 
 /** Where a selection is, and how far away to look at it from. */
 export function selectionFocus(s: Selection): {
@@ -130,9 +136,6 @@ function columnEdge(box: DOMRect): number {
   const r = document.querySelector(".playlist")?.getBoundingClientRect();
   return r && r.width ? r.right - box.left + 12 : 0;
 }
-
-/** Where a story looks at an opened part from: the side Home looks from. */
-const STORY_HEADING = new Vector3(0, 0, 1);
 
 /**
  * The names on an opened part that the framing keeps on the window: its
@@ -249,6 +252,7 @@ function holdView(
 /** The viewer takes the camera: Follow stops until turned on again. */
 const takeOver = () => {
   atHome = false;
+  cancelChangeFrame();
   // Moved by hand before an opened part was reached: its flight is given
   // up, and it opens again only by distance. Once reached, it stays open
   // until moved clearly away from (`openRule.ts`).
@@ -273,6 +277,8 @@ export function CameraRig() {
   // Set once this mount has put the camera in place: a frame can come
   // before that, with new controls that look at the origin.
   const placed = useRef(false);
+  // A story's stop: the camera goes close to what it changes.
+  useStoryFocus();
 
   const canvas = useThree((s) => s.gl.domElement);
   const camera = useThree((s) => s.camera);
@@ -309,6 +315,7 @@ export function CameraRig() {
     }
     placed.current = true;
     placedOver = world.layout;
+    bindCamera({ controls: c, camera, canvas, rect: openRect });
     const refit = () => {
       if (atHome) fit(false);
     };
@@ -335,6 +342,7 @@ export function CameraRig() {
     return () => {
       seen.disconnect();
       clearInterval(watch);
+      bindCamera(null);
     };
   }, [camera, canvas]);
 
