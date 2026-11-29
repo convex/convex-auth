@@ -20,8 +20,10 @@ import {
   AdditiveBlending,
   type Group,
   Color,
+  type Material,
   type Mesh,
   type MeshBasicMaterial,
+  type Object3D,
   Vector3,
 } from "three";
 import { doneBy } from "../model/done.ts";
@@ -51,7 +53,8 @@ import {
   type InsideName,
   type LaidPlace,
 } from "../model/insideLayout.ts";
-import { done, insideOf, layoutOf } from "../insides.ts";
+import { done, insideOf, layoutOf, placesReporting } from "../insides.ts";
+import { storySpan, useStory } from "../ui/Story.tsx";
 import { hoverFrom, hoverGone } from "../hover.ts";
 import { currentState, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
@@ -68,8 +71,8 @@ export const OPEN_NEAR = 8;
 const LIFT = 1.1;
 /** How long a segment flashes after its step was reported (s of shown time). */
 const FLASH = 1.4;
-/** How long an opening disc takes to grow to its size (s). */
-const OPENING = 0.45;
+/** How long a disc takes to open, or to close (s): it grows and fades in, or shrinks and fades out. */
+const OPENING = 0.3;
 
 const LIT = new Color("#ffcf6a");
 const DARK = new Color("#46507a");
@@ -128,6 +131,8 @@ const look = new Vector3();
 export function Inside() {
   const ids = useMemo(openable, []);
   const [open, setOpen] = useState<string | null>(null);
+  // The part that just closed, while its disc shrinks away.
+  const [closing, setClosing] = useState<string | null>(null);
   const last = useRef(-1);
   const controls = useThree((s) => s.controls) as unknown as {
     getTarget?: (out: Vector3, end?: boolean) => Vector3;
@@ -179,7 +184,10 @@ export function Inside() {
       openDisc.z = centre.z;
       openDisc.r = discRadius(best);
     } else openDisc.on = false;
-    if (best !== open) setOpen(best);
+    if (best !== open) {
+      setClosing(open);
+      setOpen(best);
+    }
     if (choice.arrived && !s.openedArrived)
       usePlayback.setState({ openedArrived: true });
     // Moved clearly away: no longer opened on purpose.
@@ -190,7 +198,50 @@ export function Inside() {
   });
   useEffect(() => () => void (openDisc.on = false), []);
 
-  return open ? <OpenPart key={open} id={open} /> : null;
+  return (
+    <>
+      {closing && closing !== open && (
+        <OpenPart
+          key={`closing:${closing}`}
+          id={closing}
+          closing={() => setClosing(null)}
+        />
+      )}
+      {open && <OpenPart key={open} id={open} />}
+    </>
+  );
+}
+
+/**
+ * Sets how opaque everything under `root` is, as a share `f` of its own
+ * opacity: each material's, and each text's fill and outline.
+ */
+function fade(root: Object3D, f: number) {
+  root.traverse((o) => {
+    const text = o as Object3D & {
+      fillOpacity?: number;
+      outlineOpacity?: number;
+    };
+    if (typeof text.fillOpacity === "number") {
+      const base = (o.userData.fade ??= {
+        fill: text.fillOpacity,
+        outline: text.outlineOpacity ?? 1,
+      }) as { fill: number; outline: number };
+      text.fillOpacity = base.fill * f;
+      text.outlineOpacity = base.outline * f;
+      return;
+    }
+    const m = (o as Mesh).material as Material | Material[] | undefined;
+    if (!m) return;
+    for (const mat of Array.isArray(m) ? m : [m]) {
+      const base = (mat.userData.fade ??= {
+        opacity: mat.opacity,
+        transparent: mat.transparent,
+      }) as { opacity: number; transparent: boolean };
+      mat.transparent = f < 1 || base.transparent;
+      mat.opacity = base.opacity * f;
+    }
+  });
 }
 
 /**
@@ -344,17 +395,20 @@ const keptOpen = () => {
 /** Who sets the hover lines of a part's disc. */
 const hoverKey = (part: string) => `inside:${part}`;
 
-function OpenPart({ id }: { id: string }) {
+function OpenPart({
+  id,
+  closing,
+}: {
+  id: string;
+  /** It has closed: it shrinks and fades away, then calls this. */
+  closing?: () => void;
+}) {
   // It can close under the pointer, which then gets no pointerout: the line
   // of the place it was on goes with it.
   useEffect(() => () => hoverGone(hoverKey(id)), [id]);
   const lay = layoutOf(id)!;
   const color = placementOf(id)?.color ?? "#9fc4ff";
   const at = useMemo(() => discCentre(id), [id]);
-  const top = useMemo(
-    () => anchorPosition(id).setY(anchorPosition(id).y - 0.6),
-    [id],
-  );
   // What has been reported, as it changes.
   const [lit, setLit] = useState<Map<string, number>>(() =>
     litAt(id, currentState().time),
@@ -369,6 +423,15 @@ function OpenPart({ id }: { id: string }) {
     }
   });
   const names = useMemo(() => insideNames(lay), [lay]);
+  // During a story, the members it uses: the others stay quiet and unnamed.
+  const story = useStory((s) => s.story);
+  const skip = useStory((s) => s.skip);
+  const version = usePlayback((s) => s.version);
+  const used = useMemo(() => {
+    void version;
+    const span = story ? storySpan() : null;
+    return span ? placesReporting(id, span[0], span[1]) : null;
+  }, [id, story, skip, version]);
   // What acts now, in the operation at the playhead (`focusOf`).
   const [focus, setFocus] = useState<Focus>(NO_FOCUS);
   const focusKey = useRef("");
@@ -387,29 +450,27 @@ function OpenPart({ id }: { id: string }) {
       place: s.place,
       lit: lit.has(s.id),
     }));
-  // It opens as a move, not a cut: the disc grows out of its stem.
+  // It opens and closes as a move, not a cut: the disc grows and fades
+  // in, or shrinks and fades out.
   const stage = useRef<Group>(null);
   const born = useRef<number | null>(null);
+  const settled = useRef(false);
   useFrame(({ clock }) => {
     const g = stage.current;
-    if (!g) return;
+    if (!g || settled.current) return;
     born.current ??= clock.elapsedTime;
     const k = Math.min(1, (clock.elapsedTime - born.current) / OPENING);
     const e = 1 - (1 - k) ** 3;
-    g.scale.setScalar(0.05 + 0.95 * e);
+    const shown = closing ? 1 - e : e;
+    g.scale.setScalar(0.05 + 0.95 * shown);
+    fade(g, shown);
+    if (k < 1) return;
+    settled.current = true;
+    closing?.();
   });
   return (
     <group position={at} ref={stage} scale={0.05}>
-      {/* The stem from the part to its disc, and the disc. */}
-      <mesh position={[0, (top.y - at.y) / 2, 0]} raycast={() => null}>
-        <cylinderGeometry args={[0.025, 0.025, at.y - top.y, 6]} />
-        <meshBasicMaterial
-          color={color}
-          transparent
-          opacity={0.5}
-          toneMapped={false}
-        />
-      </mesh>
+      {/* The disc. No stem: the part's body is hidden under it. */}
       <mesh
         rotation-x={-Math.PI / 2}
         // The disc takes the clicks and the pointer on it: nothing behind
@@ -449,6 +510,7 @@ function OpenPart({ id }: { id: string }) {
             laid={p}
             color={color}
             names={names.filter((n) => n.place === p.place.id)}
+            unused={used !== null && !used.has(p.place.id)}
             acting={focus.acting === p.place.id}
             took={focus.took.get(p.place.id) ?? null}
             now={focus.acting === p.place.id ? focus.now : null}
@@ -489,6 +551,7 @@ function PlaceShape({
   laid,
   color,
   names,
+  unused,
   acting,
   took,
   now,
@@ -497,6 +560,8 @@ function PlaceShape({
   laid: LaidPlace;
   color: string;
   names: InsideName[];
+  /** A story is on and this member takes no part in it: quiet, no name. */
+  unused: boolean;
   /** Its step is the line at the playhead. */
   acting: boolean;
   /** The steps it reported in the operation at the playhead so far, if it took part. */
@@ -553,7 +618,7 @@ function PlaceShape({
         )}
         <meshBasicMaterial color={tint} toneMapped={false} />
       </mesh>
-      {own && (
+      {own && !unused && (
         <PlaceName
           name={`${part}|${own.key}`}
           entry={acting ? { ...own, priority: 99 } : own}

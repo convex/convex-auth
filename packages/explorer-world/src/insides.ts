@@ -157,3 +157,25 @@ export function setsHolding(line: PlayLine, part: string, id: string): boolean {
   }
   return list.some((s) => sameReport(line, s));
 }
+
+/**
+ * The places of `part` whose code reported a line in `from`..`to` (shown
+ * time): the members that take part in that stretch.
+ */
+export function placesReporting(
+  part: string,
+  from: number,
+  to: number,
+): Set<string> {
+  const lay = layoutOf(part);
+  const out = new Set<string>();
+  if (!lay) return out;
+  for (const h of done().hits.get(part) ?? []) {
+    if (h.at < from - 1e-6 || h.at > to + 1e-6) continue;
+    for (const s of h.sites) {
+      const place = lay.sites.find((x) => x.id === s)?.place;
+      if (place) out.add(place);
+    }
+  }
+  return out;
+}
