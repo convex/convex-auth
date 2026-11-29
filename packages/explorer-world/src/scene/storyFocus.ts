@@ -299,6 +299,11 @@ export interface Frame {
   wholeDistance: number;
   /** Each holding's name and value on the window there (px). */
   held: { id: string; name: number; value: number }[];
+  /**
+   * It holds the holdings alone: with the members too they would read
+   * smaller than {@link heldLeast}.
+   */
+  holdingsOnly: boolean;
 }
 
 /** A story frame nearer than this share of the whole view is worth a move. */
@@ -329,29 +334,45 @@ export function partFrame(
     return { ...f, d: f.position.distanceTo(f.target) };
   };
   const whole = fit(centre, discRadius(part) || 2, all);
-  let f = whole;
-  const names = c ? changeNames(c) : [];
-  if (names.length) {
+  const lay = layoutOf(part);
+  // Each holding's name and value on the window from `f` (px).
+  const sizes = (f: { position: Vector3 }) =>
+    (lay?.held ?? [])
+      .filter((h) => c?.holdings.includes(h.slot.id))
+      .map((h) => {
+        const at = centre.clone().add(new Vector3(h.x, h.rise, h.z));
+        const d = f.position.distanceTo(at);
+        return {
+          id: h.slot.id,
+          name: shownSize(HELD_SIZE.name, d, fov, height),
+          value: shownSize(HELD_SIZE.value, d, fov, height),
+        };
+      });
+  const near = (of: Change) => {
+    const names = changeNames(of);
+    if (!names.length) return whole;
     const mid = names
       .reduce((s, n) => s.add(n.at), new Vector3())
       .divideScalar(names.length);
-    f = fit(mid, 0.3, names);
+    let f = fit(mid, 0.3, names);
     if (!onWindow(centre, f.position, f.target, camera))
       f = fit(mid, 0.3, [...names, { at: centre, halfWidth: 0, rise: 0 }]);
-    if (f.d >= whole.d * WORTH) f = whole;
+    return f.d >= whole.d * WORTH ? whole : f;
+  };
+  let f = c ? near(c) : whole;
+  let held = sizes(f);
+  // Where the holdings do not read with the members in the frame, the
+  // holdings alone: the members may then stand beyond the window.
+  let holdingsOnly = false;
+  const least = heldLeast(height);
+  if (c && held.some((h) => Math.min(h.name, h.value) < least)) {
+    const g = near({ ...c, places: [], sites: [] });
+    if (g !== f) {
+      f = g;
+      held = sizes(f);
+      holdingsOnly = true;
+    }
   }
-  const lay = layoutOf(part);
-  const held = (lay?.held ?? [])
-    .filter((h) => c?.holdings.includes(h.slot.id))
-    .map((h) => {
-      const at = centre.clone().add(new Vector3(h.x, h.rise, h.z));
-      const d = f.position.distanceTo(at);
-      return {
-        id: h.slot.id,
-        name: shownSize(HELD_SIZE.name, d, fov, height),
-        value: shownSize(HELD_SIZE.value, d, fov, height),
-      };
-    });
   return {
     position: f.position,
     target: f.target,
@@ -359,6 +380,7 @@ export function partFrame(
     distance: f.d,
     wholeDistance: whole.d,
     held,
+    holdingsOnly,
   };
 }
 
@@ -439,14 +461,7 @@ function onWindow(
  * A move of the story's camera under way, to `end`: while it lasts the map
  * says nothing (`storyMove` in `focus.ts`).
  */
-let moving: {
-  end: Vector3;
-  since: number;
-  /** How far it goes (m). */
-  length: number;
-  /** The map is quiet still. */
-  quiet: boolean;
-} | null = null;
+let moving: { end: Vector3; since: number } | null = null;
 
 const endAt = new Vector3();
 const endLook = new Vector3();
@@ -466,13 +481,7 @@ function glide(f: { position: Vector3; target: Vector3 }): boolean {
   )
     return false;
   ctl.smoothTime = GLIDE;
-  ctl.getPosition(endAt, false);
-  moving = {
-    end: f.position.clone(),
-    since: performance.now(),
-    length: endAt.distanceTo(f.position),
-    quiet: true,
-  };
+  moving = { end: f.position.clone(), since: performance.now() };
   storyMove.on = true;
   const { position: p, target: t } = f;
   void ctl.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, true);
@@ -636,8 +645,16 @@ export function useStoryFocus() {
       if (!part || !line) return;
       const first = !visited.has(part);
       visited.add(part);
-      // Read by the flight that opens it (`storyOpening`), which comes next.
-      if (opened) arrival = { part, first };
+      // The move starts now, at the press: the camera rig's flight, a
+      // moment later, finds it under way (`storyOpening`).
+      if (opened) {
+        arrival = { part, first };
+        const f = storyOpening(part);
+        if (f)
+          usePlayback.setState({
+            openedReach: f.position.distanceTo(discCentre(part)),
+          });
+      }
       pending = { line, part, whole: opened && first, frames: 2 };
     });
     return () => {
@@ -652,16 +669,15 @@ export function useStoryFocus() {
   useFrame((_, delta) => {
     const b = bound;
     if (!b) return;
-    // The map speaks again once the camera is nearly there; the move is
-    // over once it is there (or after 2 s, whatever happened to it).
+    // The move is over, and the map speaks again, once the camera is
+    // there (or after 2 s, whatever happened to it).
     if (moving) {
       b.controls.getPosition(now, false);
-      const left = now.distanceTo(moving.end);
-      if (moving.quiet && left <= Math.max(0.05, 0.02 * moving.length)) {
-        moving.quiet = false;
-        storyMove.on = false;
-      }
-      if (left < 0.01 || performance.now() - moving.since > 2000) moved();
+      if (
+        now.distanceTo(moving.end) < 0.01 ||
+        performance.now() - moving.since > 2000
+      )
+        moved();
     }
     if (!pending) return;
     b.controls.getPosition(now, false);
