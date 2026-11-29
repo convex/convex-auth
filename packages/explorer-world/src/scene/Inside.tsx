@@ -480,7 +480,9 @@ function OpenPart({
     return span ? placesReporting(id, span[0], span[1]) : null;
   }, [id, story, skip, version]);
   // What acts now, in the operation at the playhead (`focusOf`).
-  const [focus, setFocus] = useState<Focus>(NO_FOCUS);
+  const [focus, setFocus] = useState<Focus>(() =>
+    focusOf(id, lay, currentState().time),
+  );
   const focusKey = useRef("");
   useFrame(() => {
     const f = focusOf(id, lay, currentState().time);
@@ -594,6 +596,7 @@ function OpenPart({
             color={color}
             names={names.filter((n) => n.place === p.place.id)}
             unused={used !== null && !used.has(p.place.id)}
+            inStory={used !== null && !closing}
             acting={focus.acting === p.place.id}
             took={focus.took.get(p.place.id) ?? null}
             now={focus.acting === p.place.id ? focus.now : null}
@@ -620,7 +623,7 @@ function OpenPart({
         lay={lay}
         centre={at}
         radius={lay.radius + MARGIN}
-        line={focus.line}
+        lineAt={() => focusOf(id, lay, currentState().time).line}
         placeOf={(step) => {
           const site = lay.sites.find((s) => s.step === step && s.place);
           const p = site && lay.places.find((x) => x.place.id === site.place);
@@ -695,12 +698,19 @@ function NowTag({
     // The free rectangle, up to under the room's heading (`RoomSign`): the
     // tag stands over its member's name, which may be above the rectangle.
     const sign = document.querySelector(".room-sign")?.getBoundingClientRect();
-    const top = sign?.height ? Math.min(r.top, sign.bottom - box.top + 6) : r.top;
+    const top = sign?.height
+      ? Math.min(r.top, sign.bottom - box.top + 6)
+      : r.top;
     // The member's line to the holding it set now, from the member.
     const line = (memberRoutes.get(part) ?? []).find(
-      (m) => Math.abs(m.to[0] - laid.x) < 1e-6 && Math.abs(m.to[1] - laid.z) < 1e-6,
+      (m) =>
+        Math.abs(m.to[0] - laid.x) < 1e-6 && Math.abs(m.to[1] - laid.z) < 1e-6,
     );
-    const anchor = px(laid.x, nameRise(laid.shape, laid.place.name) + 0.45, laid.z);
+    const anchor = px(
+      laid.x,
+      nameRise(laid.shape, laid.place.name) + 0.45,
+      laid.z,
+    );
     const shape = px(laid.x, 0, laid.z);
     if (!anchor || !shape) {
       div.style.display = "none";
@@ -725,6 +735,7 @@ function PlaceShape({
   color,
   names,
   unused,
+  inStory,
   acting,
   took,
   now,
@@ -735,6 +746,8 @@ function PlaceShape({
   names: InsideName[];
   /** A story is on and this member takes no part in it: quiet, no name. */
   unused: boolean;
+  /** A story is on: the tag names the acting member and its step (`NowTag`). */
+  inStory: boolean;
   /** Its step is the line at the playhead. */
   acting: boolean;
   /** The steps it reported in the operation at the playhead so far, if it took part. */
@@ -776,8 +789,12 @@ function PlaceShape({
   };
   const h = shapeHeight(shape);
   const size = placeNameSize(shape);
+  // In a story the tag says the acting member's name and its step now: its
+  // own name is not drawn, and its list keeps only its earlier steps.
+  const tagged = inStory && acting && now !== null;
+  const record = took && tagged ? took.filter((x) => x !== now) : took;
   // The latest of its steps in this operation, under "+n" for the earlier.
-  const listed = took ? shownSteps(took) : null;
+  const listed = record?.length ? shownSteps(record) : null;
   const shown = listed ? stepList(listed, now) : null;
   return (
     <group position={[laid.x, 0, laid.z]}>
@@ -791,7 +808,7 @@ function PlaceShape({
         )}
         <meshBasicMaterial color={tint} toneMapped={false} />
       </mesh>
-      {own && !unused && (
+      {own && !unused && !tagged && (
         <group userData={{ sized: place.name, role: "name" }}>
           <PlaceName
             name={`${part}|${own.key}`}

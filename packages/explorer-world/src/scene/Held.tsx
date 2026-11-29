@@ -43,11 +43,7 @@ import {
   type LaidAgree,
   type LaidHeld,
 } from "../model/insideLayout.ts";
-import {
-  allLines,
-  playByPlayOf,
-  type PlayLine,
-} from "../model/playByPlay.ts";
+import { allLines, playByPlayOf, type PlayLine } from "../model/playByPlay.ts";
 import { holdingsAt } from "../insides.ts";
 import { hoverFrom, hoverGone } from "../hover.ts";
 import { currentState, usePlayback, world } from "../store.ts";
@@ -56,7 +52,7 @@ import { glyphSafe, KeepSize, Label } from "./Label.tsx";
 import { useDeclutter } from "./Labels.tsx";
 import { anchorPosition } from "./look.ts";
 import { rimMeets } from "./rim.ts";
-import { storySpan, useStory } from "../ui/Story.tsx";
+import { storyHoldings, storySpan, useStory } from "../ui/Story.tsx";
 
 /** Colours of what is held. */
 const INK = {
@@ -123,7 +119,7 @@ export function Held({
   lay,
   centre,
   radius,
-  line,
+  lineAt,
   placeOf,
   keep,
 }: {
@@ -132,24 +128,29 @@ export function Held({
   /** The disc's centre, and its radius with its margin. */
   centre: Vector3;
   radius: number;
-  /** The line at the playhead. */
-  line: PlayLine | null;
+  /** The line at the playhead, now. */
+  lineAt: () => PlayLine | null;
   /** Where a step of this part is reported: its place on the disc. */
   placeOf: (step: string) => { x: number; z: number } | null;
   keep: () => boolean;
 }) {
-  const [now, setNowState] = useState<PartHoldings | null>(() =>
-    holdingsAt(part, currentState().time),
-  );
+  // What it holds and the line at the playhead, read together: a holding
+  // the line set reads before -> after from the first frame it is drawn.
+  const read = () => ({
+    h: holdingsAt(part, currentState().time),
+    line: lineAt(),
+  });
+  const [state, setNowState] = useState(read);
   const key = useRef("");
   useFrame(() => {
-    const h = holdingsAt(part, currentState().time);
-    const k = keyOf(h, line);
+    const r = read();
+    const k = keyOf(r.h, r.line);
     if (k !== key.current) {
       key.current = k;
-      setNowState(h);
+      setNowState(r);
     }
   });
+  const { h: now, line } = state;
   // A story's start or end changes where the words stand (`storyBelow`).
   useStory((s) => s.story);
   useStory((s) => s.skip);
@@ -183,12 +184,14 @@ export function Held({
       below.add(h.id);
   }
   // In a story, each holding keeps one place for the whole story: below if
-  // any line the story plays reaches it from behind (`storyBelow`).
-  const kept = storyBelow(part, lay, placeOf);
-  if (kept) {
+  // any line the story plays reaches it from behind (`storyFacts`).
+  const facts = storyFacts(part, lay, placeOf);
+  if (facts) {
     below.clear();
-    for (const id of kept) below.add(id);
+    for (const id of facts.below) below.add(id);
   }
+  // In a story, a holding it neither names nor changes is its shape alone.
+  const quiet = (id: string) => facts !== null && !facts.shown.has(id);
   const isBelow = (id: string) => below.has(id);
   // The member lines as drawn, for the tag of the step at the playhead
   // (`Inside.tsx`): from the holding to the member.
@@ -220,6 +223,7 @@ export function Held({
               calls={calls}
               selected={selected === h.id}
               below={below.has(h.id)}
+              words={!quiet(h.id)}
               keep={keep}
             />
             <HeldLines
@@ -227,7 +231,7 @@ export function Held({
               lay={lay}
               laid={laid}
               h={h}
-              lines={linesBy.get(h.id) ?? []}
+              lines={quiet(h.id) ? [] : (linesBy.get(h.id) ?? [])}
               radius={radius}
               below={isBelow}
               keep={keep}
@@ -260,39 +264,53 @@ export const memberRoutes = new Map<
   { to: [number, number]; route: [number, number][] }[]
 >();
 
-/** Per part, the holdings set below for the story on (`storyBelow`). */
-const belowCache = new Map<string, { key: string; ids: Set<string> }>();
+/** Per part, what the story on decides about its holdings (`storyFacts`). */
+const factsCache = new Map<string, { key: string; facts: StoryFacts }>();
+
+interface StoryFacts {
+  /** Their words stand below their shape for the whole story. */
+  below: Set<string>;
+  /** Named by the story or set on one of its lines: the others are shapes only. */
+  shown: Set<string>;
+}
 
 /**
- * In a story, the holdings of `part` whose words stand below their shape
- * for the whole story: those a member's line reaches from behind on any
- * line the story plays. Null outside a story.
+ * In a story, for the holdings of `part`: those whose words stand below
+ * their shape for the whole story (a member's line reaches them from
+ * behind on a line the story plays), and those it shows in words (named at
+ * one of its stops, or set on one of its lines). Null outside a story.
  */
-function storyBelow(
+function storyFacts(
   part: string,
   lay: InsideLayout,
   placeOf: (step: string) => { x: number; z: number } | null,
-): Set<string> | null {
-  if (!useStory.getState().story) return null;
+): StoryFacts | null {
+  const named = storyHoldings();
   const span = storySpan();
-  if (!span) return null;
-  const key = `${span[0]}|${span[1]}|${usePlayback.getState().version}`;
-  const hit = belowCache.get(part);
-  if (hit?.key === key) return hit.ids;
-  const ids = new Set<string>();
+  if (!named || !span) return null;
+  const key = `${span[0]}|${span[1]}|${usePlayback.getState().version}|${[...named].join()}`;
+  const hit = factsCache.get(part);
+  if (hit?.key === key) return hit.facts;
+  const below = new Set<string>();
+  const shown = new Set<string>();
+  for (const h of lay.held)
+    if (named.has(`${part}#${h.slot.id}`)) shown.add(h.slot.id);
   for (const l of allLines(playByPlayOf(world))) {
-    if (l.at < span[0] - 1e-6 || l.at > span[1] + 1e-6) continue;
-    if (l.reporter !== part || !l.step) continue;
+    if (l.at < span[0] - 1e-6 || l.at > span[1] + 1e-6 || !l.step) continue;
     const now = holdingsAt(part, l.at + 0.02);
     for (const h of now?.holdings ?? []) {
-      if (!setNow(h, l) || h.setBy?.reporter !== part) continue;
+      if (!setNow(h, l)) continue;
+      shown.add(h.id);
+      if (h.setBy?.reporter !== part) continue;
       const p = placeOf(h.setBy.step);
       const laid = lay.held.find((x) => x.slot.id === h.id);
-      if (p && laid && fromBehind([laid.x, laid.z], [p.x, p.z])) ids.add(h.id);
+      if (p && laid && fromBehind([laid.x, laid.z], [p.x, p.z]))
+        below.add(h.id);
     }
   }
-  belowCache.set(part, { key, ids });
-  return ids;
+  const facts = { below, shown };
+  factsCache.set(part, { key, facts });
+  return facts;
 }
 
 /** A holding: its shape on the disc, and its lines over it. */
@@ -304,6 +322,7 @@ function HeldThing({
   calls,
   selected,
   below,
+  words,
   keep,
 }: {
   part: string;
@@ -314,6 +333,8 @@ function HeldThing({
   selected: boolean;
   /** Its words stand below its shape: a line reaches it from behind. */
   below: boolean;
+  /** Its name and value are drawn; else its shape alone. */
+  words: boolean;
   keep: () => boolean;
 }) {
   const known = h.value !== null;
@@ -374,36 +395,43 @@ function HeldThing({
           <meshBasicMaterial color="#ffffff" toneMapped={false} />
         </mesh>
       )}
-      <HeldBlock
-        name={`${part}|held:${h.id}`}
-        laid={laid}
-        below={below}
-        lines={[
-          {
-            text: h.name,
-            size: HELD_SIZE.name,
-            color: INK.name,
-            bold: changed || selected,
-          },
-          changed
-            ? {
-                text: h.text,
-                before: h.before?.value ?? null,
-                size: HELD_SIZE.value,
-                color: INK.lit,
-                bold: true,
-              }
-            : {
-                text: h.text,
-                size: HELD_SIZE.value,
-                color: known ? INK.value : INK.quiet,
-                bold: false,
-              },
-          { text: small, size: HELD_SIZE.note, color: INK.small, bold: false },
-        ]}
-        onPick={pick}
-        keep={keep}
-      />
+      {words && (
+        <HeldBlock
+          name={`${part}|held:${h.id}`}
+          laid={laid}
+          below={below}
+          lines={[
+            {
+              text: h.name,
+              size: HELD_SIZE.name,
+              color: INK.name,
+              bold: changed || selected,
+            },
+            changed
+              ? {
+                  text: h.text,
+                  before: h.before?.value ?? null,
+                  size: HELD_SIZE.value,
+                  color: INK.lit,
+                  bold: true,
+                }
+              : {
+                  text: h.text,
+                  size: HELD_SIZE.value,
+                  color: known ? INK.value : INK.quiet,
+                  bold: false,
+                },
+            {
+              text: small,
+              size: HELD_SIZE.note,
+              color: INK.small,
+              bold: false,
+            },
+          ]}
+          onPick={pick}
+          keep={keep}
+        />
+      )}
     </group>
   );
 }
@@ -747,7 +775,9 @@ function AgreeMark({
   keep: () => boolean;
 }) {
   const words = agree ? agreeWords(agree) : null;
-  const size = HELD_SIZE.note;
+  // As large as a value's line, nearly: it reads at least 12 px where the
+  // values do.
+  const size = HELD_SIZE.value * 0.8;
   const group = useDeclutter(`inside:${part}|agree:${laid.pair.join("+")}`, {
     chars: words?.text.length ?? 1,
     lines: 1,
@@ -759,18 +789,23 @@ function AgreeMark({
   });
   const [a, b] = laid.pair.map((id) => lay.held.find((h) => h.slot.id === id));
   if (!a || !b) return null;
+  const route = heldRoute(
+    lay,
+    [a.x + 0.3, a.z],
+    [b.x - 0.3, b.z],
+    lay.radius,
+    below,
+    false,
+  );
+  // On the link it names, at its middle: it says what is in step with what.
+  const mid = midway(route);
   return (
     <>
       {words && (
         <Line
-          points={heldRoute(
-            lay,
-            [a.x + 0.3, a.z],
-            [b.x - 0.3, b.z],
-            lay.radius,
-            below,
-            false,
-          ).map(([x, z]) => [x, LINE_Y + 0.02, z] as [number, number, number])}
+          points={route.map(
+            ([x, z]) => [x, LINE_Y + 0.02, z] as [number, number, number],
+          )}
           color={words.color}
           lineWidth={words.width}
           dashed={words.dashed}
@@ -783,14 +818,15 @@ function AgreeMark({
           raycast={() => null}
         />
       )}
-      <group ref={group} position={[laid.x, 0, laid.z]}>
+      <group ref={group} position={[mid[0], LINE_Y + 0.04, mid[1]]}>
         {words && (
           <KeepSize distance={5} max={NAME_GROW}>
             <Billboard>
               <Label
                 fontSize={size}
                 color={words.color}
-                outlineWidth={size * 0.12}
+                // Cut into the line it stands on.
+                outlineWidth={size * 0.3}
                 outlineColor="#03050a"
                 weight={words.color === INK.out ? "bold" : "regular"}
                 renderOrder={1}
@@ -803,4 +839,25 @@ function AgreeMark({
       </group>
     </>
   );
+}
+
+/** The point halfway along a route, by its length. */
+function midway(route: [number, number][]): [number, number] {
+  const len = (i: number) =>
+    Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]);
+  let left = 0;
+  for (let i = 1; i < route.length; i++) left += len(i);
+  left /= 2;
+  for (let i = 1; i < route.length; i++) {
+    const d = len(i);
+    if (left <= d && d > 0) {
+      const t = left / d;
+      return [
+        route[i - 1][0] + (route[i][0] - route[i - 1][0]) * t,
+        route[i - 1][1] + (route[i][1] - route[i - 1][1]) * t,
+      ];
+    }
+    left -= d;
+  }
+  return route[0];
 }

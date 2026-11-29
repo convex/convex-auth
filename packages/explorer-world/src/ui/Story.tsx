@@ -192,6 +192,22 @@ function boundNow() {
 }
 
 /**
+ * The holdings the story names, at any of its stops (`holdings`, and the
+ * holdings its checks read), as "part#id"; null while no story is on.
+ */
+export function storyHoldings(): Set<string> | null {
+  const st = useStory.getState();
+  if (!st.story) return null;
+  const out = new Set<string>();
+  for (const stop of st.story.stops) {
+    for (const h of stop.holdings ?? []) out.add(`${h.part}#${h.id}`);
+    for (const c of stop.checks ?? [])
+      if (c.held) out.add(`${c.held.part}#${c.held.id}`);
+  }
+  return out;
+}
+
+/**
  * The stretch of shown time the story walks, from its first stop's line to
  * its last, while a story is on and has lines; else null.
  */

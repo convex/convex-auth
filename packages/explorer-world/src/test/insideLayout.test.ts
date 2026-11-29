@@ -114,7 +114,8 @@ function linesClear(lay: InsideLayout) {
     return null;
   };
   const bad: string[] = [];
-  // Nor over another holding's shape.
+  // Nor over another holding's shape, nor nearer it than its radius again
+  // (0.22 m, lit): passing, it would look touched.
   const overShape = (path: [number, number][], self: string) => {
     for (let i = 1; i < path.length; i++)
       for (let k = 1; k < 40; k++) {
@@ -124,8 +125,7 @@ function linesClear(lay: InsideLayout) {
         const o = lay.held.find(
           (g) =>
             g.slot.id !== self &&
-            Math.abs(g.x - x) < 0.25 &&
-            Math.abs(g.z - z) < 0.25 &&
+            Math.hypot(g.x - x, g.z - z) < 0.44 &&
             Math.hypot(path.at(-1)![0] - g.x, path.at(-1)![1] - g.z) > 0.5,
         );
         if (o) return o.slot.id;

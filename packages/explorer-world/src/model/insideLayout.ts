@@ -1029,8 +1029,12 @@ function crosses(p: DiscPoint, q: DiscPoint, a: Area): boolean {
 const inside = (p: DiscPoint, a: Area) =>
   p[0] > a[0] && p[0] < a[2] && p[1] > a[1] && p[1] < a[3];
 
-/** How far a line keeps from a holding's shape (m, from its middle). */
-const SHAPE_CLEARANCE = 0.32;
+/**
+ * How far a line keeps from a holding's shape (m, from its middle): the
+ * shape's radius, lit, and as much again, so a line passing it never
+ * looks as if it touched it.
+ */
+const SHAPE_CLEARANCE = 0.45;
 
 /**
  * The holdings' shapes, and (with `links`) the link between a pair that
@@ -1044,10 +1048,12 @@ function heldShapeAreas(lay: InsideLayout, links: boolean): Area[] {
     for (const g of lay.agree) {
       const [a, b] = g.pair.map((id) => lay.held.find((x) => x.slot.id === id));
       if (a && b)
+        // Between the two shapes' areas, overlapping them: a line goes
+        // round the pair's outer corners, never bends at a shape.
         out.push([
-          Math.min(a.x, b.x),
+          Math.min(a.x, b.x) + c / 2,
           Math.min(a.z, b.z) - 0.12,
-          Math.max(a.x, b.x),
+          Math.max(a.x, b.x) - c / 2,
           Math.max(a.z, b.z) + 0.12,
         ]);
     }
