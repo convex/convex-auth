@@ -64,6 +64,7 @@ import { KeepSize, Label } from "./Label.tsx";
 import { openDisc, useDeclutter } from "./Labels.tsx";
 import { chooseOpen, type Opened } from "./openRule.ts";
 import { Held } from "./Held.tsx";
+import { Tag } from "./Tag.tsx";
 import { anchorPosition, placementOf } from "./look.ts";
 
 /** A selected part opens from this near (m); a part not selected from this near. */
@@ -75,6 +76,8 @@ const LIFT = 1.1;
 const FLASH = 1.4;
 /** How long a disc takes to open, or to close (s): it grows and fades in, or shrinks and fades out. */
 const OPENING = 0.3;
+/** How long an opening disc stays unseen first (s): see `OpenPart`. */
+const OPEN_WAIT = 0.2;
 
 const LIT = new Color("#ffcf6a");
 const DARK = new Color("#46507a");
@@ -500,7 +503,13 @@ function OpenPart({
     const g = stage.current;
     if (!g || settled.current) return;
     born.current ??= clock.elapsedTime;
-    const k = Math.min(1, (clock.elapsedTime - born.current) / OPENING);
+    // Opening, it waits a pass of the declutter (`Labels.tsx`, every
+    // 0.15 s): the part's name on the map is gone before the disc shows.
+    const wait = closing ? 0 : OPEN_WAIT;
+    const k = Math.min(
+      1,
+      Math.max(0, clock.elapsedTime - born.current - wait) / OPENING,
+    );
     const e = 1 - (1 - k) ** 3;
     const shown = closing ? 1 - e : e;
     g.scale.setScalar(0.05 + 0.95 * shown);
@@ -540,7 +549,8 @@ function OpenPart({
           toneMapped={false}
         />
       </mesh>
-      <Title part={id} radius={lay.radius} />
+      {/* In a story the title is a heading of the window (`Story.tsx`). */}
+      {used === null && <Title part={id} radius={lay.radius} />}
       {lay.places
         // Types and re-exports are not named: they are not drawn.
         .filter((p) => p.shape !== "type" && p.shape !== "reexport")
@@ -552,6 +562,7 @@ function OpenPart({
             color={color}
             names={names.filter((n) => n.place === p.place.id)}
             unused={used !== null && !used.has(p.place.id)}
+            inStory={used !== null && !closing}
             acting={focus.acting === p.place.id}
             took={focus.took.get(p.place.id) ?? null}
             now={focus.acting === p.place.id ? focus.now : null}
@@ -593,6 +604,7 @@ function PlaceShape({
   color,
   names,
   unused,
+  inStory,
   acting,
   took,
   now,
@@ -603,6 +615,8 @@ function PlaceShape({
   names: InsideName[];
   /** A story is on and this member takes no part in it: quiet, no name. */
   unused: boolean;
+  /** A story is on: the step at the playhead is named in a tag of one size. */
+  inStory: boolean;
   /** Its step is the line at the playhead. */
   acting: boolean;
   /** The steps it reported in the operation at the playhead so far, if it took part. */
@@ -659,6 +673,16 @@ function PlaceShape({
         )}
         <meshBasicMaterial color={tint} toneMapped={false} />
       </mesh>
+      {inStory && acting && now && (
+        // Over its name, away from the holdings in front: it reads at any
+        // distance, where the name and step lines on the disc may not.
+        <Tag
+          position={[0, nameRise(shape, place.name) + 0.45, 0]}
+          className="now-line"
+        >
+          {place.name} › {now}
+        </Tag>
+      )}
       {own && !unused && (
         <group userData={{ sized: place.name, role: "name" }}>
           <PlaceName

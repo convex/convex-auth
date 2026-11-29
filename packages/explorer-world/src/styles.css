@@ -607,6 +607,37 @@ button {
   max-width: 560px;
 }
 
+/* During a story: the member whose step is the line at the playhead, and that step. */
+.tag.now-line {
+  font-size: 15px;
+  padding: 4px 10px;
+  color: #ffd166;
+  border: 1.5px solid currentColor;
+  box-shadow: 0 0 14px rgba(0, 0, 0, 0.6);
+}
+
+/* In a story: the open part's title, at the top middle of the free window. */
+.room-sign {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 15;
+  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
+}
+.room-sign .label {
+  font:
+    700 22px/1.2 Inter,
+    sans-serif;
+  color: #ffffff;
+}
+.room-sign .path {
+  margin-left: 12px;
+  font-size: 12px;
+  color: #9aa6cc;
+}
+
 /* What failed to load or draw. */
 .problems {
   top: 150px;
