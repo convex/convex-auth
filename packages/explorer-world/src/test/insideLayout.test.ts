@@ -127,9 +127,11 @@ function linesClear(lay: InsideLayout) {
       ]);
     }
     for (const [name, to] of ends) {
-      // Its words stand below it when the line comes from behind.
+      // Its words stand below it when a member's line comes from behind.
       const below = (id: string) =>
-        id === h.slot.id && fromBehind([h.x, h.z], to);
+        id === h.slot.id &&
+        !name.startsWith("rim") &&
+        fromBehind([h.x, h.z], to);
       const hit = through(
         heldRoute(lay, [h.x, h.z], to, lay.radius, below),
         below,

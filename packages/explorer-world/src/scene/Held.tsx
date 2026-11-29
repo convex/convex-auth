@@ -152,7 +152,7 @@ export function Held({
   );
   if (!now || lay.held.length === 0) return null;
   const byId = new Map(now.holdings.map((h) => [h.id, h]));
-  // Each holding's lines first: a holding a line reaches from behind has
+  // Each holding's lines first: a holding a member's line reaches from behind has
   // its words below its shape, and every line goes around the words where
   // they stand.
   const linesBy = new Map<string, HeldLine[]>();
@@ -170,7 +170,9 @@ export function Held({
       placeOf,
     );
     linesBy.set(h.id, lines);
-    if (lines.some((l) => fromBehind([laid.x, laid.z], l.to))) below.add(h.id);
+    // A member's line: those at the rim go around the words, as they are.
+    if (lines.some((l) => l.member && fromBehind([laid.x, laid.z], l.to)))
+      below.add(h.id);
   }
   const isBelow = (id: string) => below.has(id);
   return (
@@ -485,6 +487,8 @@ interface HeldLine {
   dashed?: boolean;
   /** The part it runs toward, named at the rim. */
   name?: string;
+  /** It runs to a member of the part, not to the rim. */
+  member?: boolean;
 }
 
 /**
@@ -508,7 +512,13 @@ function linesOf(
     if (h.setBy.reporter === part) {
       const p = placeOf(h.setBy.step);
       if (p)
-        out.push({ key: "set", to: [p.x, p.z], color: INK.lit, width: 2.5 });
+        out.push({
+          key: "set",
+          to: [p.x, p.z],
+          color: INK.lit,
+          width: 2.5,
+          member: true,
+        });
     } else {
       const to = toRim(h.setBy.reporter);
       if (to) {
