@@ -479,6 +479,8 @@ export function Story() {
           className="close"
           onClick={() => {
             stopBeats();
+            // A stop's framing still waiting is the story's: it goes too.
+            cancelChangeFrame();
             useStory.setState({
               story: null,
               at: -1,
