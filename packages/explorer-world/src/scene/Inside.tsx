@@ -78,6 +78,10 @@ const FLASH = 1.4;
 const OPENING = 0.3;
 /** How long an opening disc stays unseen first (s): see `OpenPart`. */
 const OPEN_WAIT = 0.2;
+/** In a story, how long a disc takes to fade in (s), at full size from the first frame. */
+const STORY_FADE = 0.15;
+/** In a story, the longest a disc being left stays while its centre is on the window (s). */
+const STORY_KEEP = 3;
 
 const LIT = new Color("#ffcf6a");
 const DARK = new Color("#46507a");
@@ -499,17 +503,37 @@ function OpenPart({
   const stage = useRef<Group>(null);
   const born = useRef<number | null>(null);
   const settled = useRef(false);
-  useFrame(({ clock }) => {
+  // In a story the camera carries the eye from disc to disc: the disc it
+  // goes to is there at full size from the first frame, fading in quickly,
+  // and the disc it leaves stays until its centre is off the window.
+  const inStory = useRef(useStory.getState().story !== null);
+  useFrame(({ clock, camera }) => {
     const g = stage.current;
     if (!g || settled.current) return;
     born.current ??= clock.elapsedTime;
+    const age = clock.elapsedTime - born.current;
+    if (inStory.current) {
+      if (closing) {
+        const c = discCentre(id, new Vector3()).project(camera);
+        const off = Math.abs(c.x) > 1 || Math.abs(c.y) > 1 || c.z > 1;
+        // However the camera goes, not past a few seconds.
+        if (!off && age < STORY_KEEP) return;
+        fade(g, 0);
+        settled.current = true;
+        closing();
+        return;
+      }
+      const k = Math.min(1, age / STORY_FADE);
+      g.scale.setScalar(1);
+      fade(g, k);
+      g.userData.shown = k;
+      if (k >= 1) settled.current = true;
+      return;
+    }
     // Opening, it waits a pass of the declutter (`Labels.tsx`, every
     // 0.15 s): the part's name on the map is gone before the disc shows.
     const wait = closing ? 0 : OPEN_WAIT;
-    const k = Math.min(
-      1,
-      Math.max(0, clock.elapsedTime - born.current - wait) / OPENING,
-    );
+    const k = Math.min(1, Math.max(0, age - wait) / OPENING);
     const e = 1 - (1 - k) ** 3;
     const shown = closing ? 1 - e : e;
     g.scale.setScalar(0.05 + 0.95 * shown);

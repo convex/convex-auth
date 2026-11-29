@@ -52,7 +52,7 @@ import { holdingsAt } from "../insides.ts";
 import { hoverFrom, hoverGone } from "../hover.ts";
 import { currentState, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
-import { KeepSize, Label } from "./Label.tsx";
+import { glyphSafe, KeepSize, Label } from "./Label.tsx";
 import { useDeclutter } from "./Labels.tsx";
 import { anchorPosition } from "./look.ts";
 import { rimMeets } from "./rim.ts";
@@ -498,50 +498,31 @@ function Change({
   onPick: (e: ThreeEvent<MouseEvent>) => void;
 }) {
   const before = `${line.before ?? "not known yet"} → `;
-  // Where the new value starts: after the old one, as drawn. Until the old
-  // one is measured as it now reads, the new one is not drawn: drawn at a
-  // guess, or at the width of an old text, they would overlap.
-  const [measured, setMeasured] = useState<{
-    text: string;
-    shift: number;
-  } | null>(null);
-  const shift = measured?.text === before ? measured.shift : null;
+  // One text, coloured in two ranges: the new value follows the old one as
+  // laid out in the same pass, in the same frame. Two texts would wait on
+  // a measure of the first, a frame or more at a low frame rate.
+  const from = glyphSafe(before).length;
   return (
     <group position={at} onClick={onPick}>
       <Label
         fontSize={line.size}
-        color={INK.quiet}
+        color={line.color}
+        // troika's own prop, passed through drei's Text, which does not type it.
+        {...({
+          colorRanges: {
+            0: new Color(INK.quiet).getHex(),
+            [from]: new Color(line.color).getHex(),
+          },
+        } as object)}
         outlineWidth={line.size * 0.1}
         outlineColor="#03050a"
+        weight="bold"
         anchorX="left"
         anchorY="middle"
         renderOrder={1}
-        onSync={(mesh: { textRenderInfo?: { blockBounds?: number[] } }) => {
-          const b = mesh.textRenderInfo?.blockBounds;
-          if (b)
-            setMeasured({
-              text: before,
-              shift: b[2] - b[0] + line.size * 0.25,
-            });
-        }}
       >
-        {before}
+        {before + line.text}
       </Label>
-      {shift !== null && (
-        <Label
-          position={[shift, 0, 0]}
-          fontSize={line.size}
-          color={line.color}
-          outlineWidth={line.size * 0.1}
-          outlineColor="#03050a"
-          weight="bold"
-          anchorX="left"
-          anchorY="middle"
-          renderOrder={1}
-        >
-          {line.text}
-        </Label>
-      )}
     </group>
   );
 }
