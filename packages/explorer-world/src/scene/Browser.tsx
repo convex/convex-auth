@@ -29,7 +29,7 @@ import type { PageState } from "../model/recording.ts";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
 import { Lod } from "./Lod.tsx";
-import { atPeak, focus } from "./focus.ts";
+import { atPeak, focus, storyMove } from "./focus.ts";
 import { underOpenDisc } from "./rim.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 import { STATE_COLORS, TONE_COLORS } from "./palette.ts";
@@ -346,7 +346,13 @@ function StepRing({ part, steps }: { part: string; steps: string[] }) {
   const base = useMemo(() => new Color(p.color), [p.color]);
   const c = useMemo(() => new Color(), []);
   const R = p.radius + 0.75;
+  const group = useRef<Group>(null);
   useFrame(() => {
+    // Under an open disc the disc shows the steps; during a story's move
+    // nothing on the map is lit.
+    const hidden = storyMove.on || underOpenDisc(part);
+    if (group.current) group.current.visible = !hidden;
+    if (hidden) return;
     const now = currentState();
     const current = now.clientSteps.get(part);
     // A step reported before now is remembered faintly; the one now is lit.
@@ -365,7 +371,7 @@ function StepRing({ part, steps }: { part: string; steps: string[] }) {
     });
   });
   return (
-    <group>
+    <group ref={group}>
       {steps.map((step, i) => {
         const a = (i / steps.length) * Math.PI * 2 - Math.PI / 2;
         return (
@@ -508,10 +514,12 @@ export function Halo({
       last = s;
     }
     // The open part shows its steps on its own disc: its halo gives way.
-    const on =
-      (actingModules(steps, t).on.get(part) ?? 0) *
-      quiet *
-      (underOpenDisc(part) ? 1 - focus.k : 1);
+    // During a story's move nothing on the map is lit.
+    const on = storyMove.on
+      ? 0
+      : (actingModules(steps, t).on.get(part) ?? 0) *
+        quiet *
+        (underOpenDisc(part) ? 1 - focus.k : 1);
     g.position.copy(at);
     g.scale.setScalar(haloRadius(p.radius, camera.position.distanceTo(at)));
     const since = last ? t - last.start : 1;

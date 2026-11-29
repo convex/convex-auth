@@ -72,6 +72,11 @@ export function storyOpened(): string | null {
 export function underOpenDisc(id: string): boolean {
   const p = placementOf(id);
   if (!p || p.shape === "island") return false;
+  return onOpenDisc(p.position[0], p.position[2]);
+}
+
+/** Whether the ground at (x, z) is under one of those discs. */
+export function onOpenDisc(x: number, z: number): boolean {
   const opening = storyOpened();
   const discs = [
     openDisc(),
@@ -79,7 +84,5 @@ export function underOpenDisc(id: string): boolean {
       ? { c: discCentre(opening), r: discRadius(opening) }
       : null,
   ];
-  return discs.some(
-    (d) => d && Math.hypot(p.position[0] - d.c.x, p.position[2] - d.c.z) < d.r,
-  );
+  return discs.some((d) => d && Math.hypot(x - d.c.x, z - d.c.z) < d.r);
 }

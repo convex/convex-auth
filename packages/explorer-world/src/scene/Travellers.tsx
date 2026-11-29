@@ -21,6 +21,9 @@ import { currentState, hover, usePlayback, world } from "../store.ts";
 import { Label } from "./Label.tsx";
 import { lineEnd } from "./Inside.tsx";
 import { anchorPosition } from "./look.ts";
+import { storyMove } from "./focus.ts";
+import { onOpenDisc } from "./rim.ts";
+import { useStory } from "../ui/Story.tsx";
 import { isDrag } from "./clicks.ts";
 import { MOVEMENT_COLORS, TONE_COLORS } from "./palette.ts";
 
@@ -91,6 +94,7 @@ export function Travellers() {
 }
 
 function TravellerMesh({ movement }: { movement: Movement }) {
+  const whole = useRef<Group>(null);
   const group = useRef<Group>(null);
   const head = useRef<Mesh>(null);
   const path = useMemo(() => movementPath(movement), [movement]);
@@ -112,7 +116,15 @@ function TravellerMesh({ movement }: { movement: Movement }) {
   useFrame(() => {
     const { time } = currentState();
     const p = (time - movement.start) / (movement.end - movement.start);
-    group.current?.position.copy(path(ease(Math.min(Math.max(p, 0), 1))));
+    const at = path(ease(Math.min(Math.max(p, 0), 1)));
+    group.current?.position.copy(at);
+    // In a story: none while the camera moves, none on or under an open
+    // disc (the disc shows what arrives at its rim).
+    if (whole.current)
+      whole.current.visible = !(
+        useStory.getState().story &&
+        (storyMove.on || onOpenDisc(at.x, at.z))
+      );
     if (head.current)
       head.current.scale.setScalar(
         (selected ? 1.5 : 1) * (1 + 0.15 * Math.sin(time * 12)),
@@ -121,7 +133,7 @@ function TravellerMesh({ movement }: { movement: Movement }) {
 
   const big = movement.kind === "request" || movement.kind === "response";
   return (
-    <>
+    <group ref={whole}>
       <Streak
         path={path}
         movement={movement}
@@ -164,7 +176,7 @@ function TravellerMesh({ movement }: { movement: Movement }) {
           </group>
         ))}
       </group>
-    </>
+    </group>
   );
 }
 
