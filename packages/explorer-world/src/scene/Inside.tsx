@@ -65,6 +65,7 @@ import { openDisc, useDeclutter } from "./Labels.tsx";
 import { chooseOpen, type Opened } from "./openRule.ts";
 import { Held, memberRoutes } from "./Held.tsx";
 import { freeRect } from "./storyFocus.ts";
+import { nowTagAt, type Px } from "../model/nowTag.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 
 /** A selected part opens from this near (m); a part not selected from this near. */
@@ -523,9 +524,10 @@ function OpenPart({
         closing();
         return;
       }
+      // From half seen: the first frame painted already shows it.
       const k = Math.min(1, age / STORY_FADE);
       g.scale.setScalar(1);
-      fade(g, k);
+      fade(g, 0.5 + 0.5 * k);
       g.userData.shown = k;
       if (k >= 1) settled.current = true;
       return;
@@ -677,62 +679,36 @@ function NowTag({
     }
     div.style.display = "";
     const box = gl.domElement.getBoundingClientRect();
-    const px = (x: number, y: number, z: number): [number, number] => {
+    // On the canvas (px); null behind the camera.
+    const px = (x: number, y: number, z: number): Px | null => {
       v.set(x, y, z);
       g.localToWorld(v);
       v.project(camera);
+      if (v.z > 1) return null;
       return [((v.x + 1) / 2) * box.width, ((1 - v.y) / 2) * box.height];
     };
-    const w = div.offsetWidth / 2 + 4;
-    const h = div.offsetHeight / 2 + 4;
     // The free rectangle, up to under the room's heading (`RoomSign`): the
     // tag stands over its member's name, which may be above the rectangle.
     const sign = document.querySelector(".room-sign")?.getBoundingClientRect();
     const top = sign?.height ? Math.min(r.top, sign.bottom - box.top + 6) : r.top;
-    const inner = {
-      left: r.left + w,
-      right: r.right - w,
-      top: top + h,
-      bottom: r.bottom - h,
-    };
-    const inside = ([x, y]: [number, number]) =>
-      x >= inner.left && x <= inner.right && y >= inner.top && y <= inner.bottom;
-    const clamp = ([x, y]: [number, number]): [number, number] => [
-      Math.min(Math.max(x, inner.left), inner.right),
-      Math.min(Math.max(y, inner.top), inner.bottom),
-    ];
-    let at = px(laid.x, nameRise(laid.shape, laid.place.name) + 0.45, laid.z);
+    // The member's line to the holding it set now, from the member.
+    const line = (memberRoutes.get(part) ?? []).find(
+      (m) => Math.abs(m.to[0] - laid.x) < 1e-6 && Math.abs(m.to[1] - laid.z) < 1e-6,
+    );
+    const anchor = px(laid.x, nameRise(laid.shape, laid.place.name) + 0.45, laid.z);
     const shape = px(laid.x, 0, laid.z);
-    const seen =
-      shape[0] >= r.left && shape[0] <= r.right && shape[1] >= r.top && shape[1] <= r.bottom;
-    if (seen) at = clamp(at);
-    else {
-      // Along the member's line, from the member to the holding: where it
-      // enters the rectangle.
-      const line = (memberRoutes.get(part) ?? []).find(
-        (m) =>
-          Math.abs(m.to[0] - laid.x) < 1e-6 && Math.abs(m.to[1] - laid.z) < 1e-6,
-      );
-      const pts = line ? [...line.route].reverse().map(([x, z]) => px(x, 0.03, z)) : [];
-      let entry: [number, number] | null = null;
-      for (let i = 1; i < pts.length && !entry; i++) {
-        const [a, b] = [pts[i - 1], pts[i]];
-        if (!inside(b)) continue;
-        // The segment's first point inside, by halving.
-        let lo = 0;
-        let hi = 1;
-        for (let k = 0; k < 20; k++) {
-          const m = (lo + hi) / 2;
-          const p: [number, number] = [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m];
-          if (inside(p)) hi = m;
-          else lo = m;
-        }
-        entry = inside(a)
-          ? a
-          : [a[0] + (b[0] - a[0]) * hi, a[1] + (b[1] - a[1]) * hi];
-      }
-      at = entry ?? clamp(at);
+    if (!anchor || !shape) {
+      div.style.display = "none";
+      return;
     }
+    const at = nowTagAt(
+      anchor,
+      shape,
+      line ? [...line.route].reverse().map(([x, z]) => px(x, 0.03, z)) : [],
+      r,
+      { ...r, top },
+      [div.offsetWidth / 2 + 4, div.offsetHeight / 2 + 4],
+    );
     div.style.transform = `translate(${Math.round(box.left + at[0])}px, ${Math.round(box.top + at[1])}px) translate(-50%, -50%)`;
   });
   return null;
