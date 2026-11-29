@@ -15,7 +15,7 @@
  */
 import { Line } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useMemo, useRef, type ComponentRef } from "react";
 import {
   AdditiveBlending,
   Color,
@@ -35,7 +35,7 @@ import { openDisc, rimMeets } from "./rim.ts";
 import { anchorPosition } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { CargoMesh, cargoLook, heldPlace } from "./Travellers.tsx";
-import { Tag } from "./Tag.tsx";
+import { useRimTag } from "./RimLine.tsx";
 
 /** Shown seconds an operation stays at its last place before it fades. */
 const WHITE = new Color("#ffffff");
@@ -216,9 +216,9 @@ function Operation({ op }: { op: OpPath }) {
   // A way that is no longer drawn meets no rim.
   useEffect(() => () => void rimMeets.delete(`traveller:${op.id}`), [op.id]);
   // Waiting at the rim it is named, as the list names it (its code name
-  // without a phrase): the disc's
-  // names are the open part's, not this one's.
-  const [named, setNamed] = useState(false);
+  // without a phrase), the way the rim's tags are (`RimLine.tsx`): the
+  // disc's names are the open part's, not this one's.
+  const tag = useRimTag("tag");
 
   useFrame(({ camera }) => {
     const { time } = currentState();
@@ -248,8 +248,15 @@ function Operation({ op }: { op: OpPath }) {
       g.visible = !(
         arrived(op, along, usePlayback.getState().open) || underDisc(at)
       );
-      const name = rim && g.visible && fade > 0.05;
-      if (name !== named) setNamed(name);
+      const open = usePlayback.getState().open;
+      if (rim && g.visible && fade > 0.05 && open)
+        tag.place(
+          world.presentation.phrases?.ops?.[op.kind] ?? op.kind,
+          `#${color.getHexString()}`,
+          at,
+          open,
+        );
+      else tag.hide();
     }
     const now = time >= (op.errorAt ?? Infinity) ? failed : color;
     for (const m of [core.current, halo.current])
@@ -332,11 +339,6 @@ function Operation({ op }: { op: OpPath }) {
             blending={AdditiveBlending}
           />
         </mesh>
-        {named && (
-          <Tag position={[0, 2.6, 0]} color={`#${color.getHexString()}`}>
-            {world.presentation.phrases?.ops?.[op.kind] ?? op.kind}
-          </Tag>
-        )}
       </group>
       {op.loads.length > 0 && <Loads op={op} positions={positions} />}
     </>

@@ -10,12 +10,13 @@
  *
  * The tag is one element of the page placed each frame (like the "now"
  * tag, `Inside.tsx`), whole in the free rectangle and never over the
- * disc's words, the "now" tag or the heading (`model/rimTag.ts`). Where
- * nothing fits it is not shown.
+ * disc's words, the "now" tag, the heading or another rim tag
+ * (`model/rimTag.ts`). Where nothing fits it is not shown. An operation
+ * waiting at the rim is named the same way ({@link useRimTag}).
  */
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { usePlayback } from "../store.ts";
 import { placementOf } from "./look.ts";
 import { storyMove } from "./focus.ts";
@@ -30,53 +31,50 @@ import {
   rimToward,
 } from "./storyFocus.ts";
 
-/** The tag as last placed, for scripts: its words, box and what it keeps clear of. */
-let placed: { text: string; at: Px; half: Px; keep: Rect[] } | null = null;
-(window as unknown as { explorerRimTag: () => typeof placed }).explorerRimTag =
-  () => placed;
+/** Each tag at the rim as last placed, for scripts: its words, box and what it keeps clear of. */
+const placed = new Map<
+  HTMLDivElement,
+  { text: string; at: Px; half: Px; keep: Rect[] }
+>();
+(window as unknown as { explorerRimTags: () => unknown[] }).explorerRimTags =
+  () => [...placed.values()];
 
-export function RimLine() {
+const v = new Vector3();
+
+/**
+ * A tag at the open disc's rim, as one element of the page: `place` puts
+ * it beside the rim point `rim` (world), by {@link rimTagAt}, clear of
+ * the disc's words, the "now" tag, the heading and every other rim tag,
+ * and whole in the free rectangle; where nothing fits it is hidden.
+ */
+export function useRimTag(className = "tag rim-line") {
   const el = useRef<HTMLDivElement | null>(null);
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
-  const v = useMemo(() => new Vector3(), []);
   useEffect(() => {
     const div = document.createElement("div");
-    div.className = "tag rim-line";
+    div.className = `${className} rim-tag`;
     div.style.display = "none";
     document.body.appendChild(div);
     el.current = div;
     return () => {
+      placed.delete(div);
       div.remove();
       el.current = null;
     };
-  }, []);
-  useFrame(() => {
+  }, [className]);
+  const hide = () => {
     const div = el.current;
     if (!div) return;
-    const hide = () => {
-      div.style.display = "none";
-      placed = null;
-    };
-    const open = usePlayback.getState().open;
-    const line = open ? playheadLine() : null;
-    const who = line?.reporter;
-    const p = who ? placementOf(who) : null;
+    div.style.display = "none";
+    placed.delete(div);
+  };
+  const place = (text: string, color: string, rim: Vector3, open: string) => {
+    const div = el.current;
     const rect = freeRect();
-    if (
-      !open ||
-      !line ||
-      !who ||
-      !p ||
-      who === open ||
-      line.mark === "op" ||
-      !rect ||
-      storyMove.on
-    )
-      return hide();
-    const text = `${line.who} · ${line.text}`;
+    if (!div || !rect || storyMove.on) return hide();
     if (div.textContent !== text) div.textContent = text;
-    div.style.color = p.color;
+    div.style.color = color;
     // Measured where it stands, hidden until placed.
     div.style.visibility = "hidden";
     div.style.display = "";
@@ -88,9 +86,12 @@ export function RimLine() {
       return [((v.x + 1) / 2) * box.width, ((1 - v.y) / 2) * box.height];
     };
     const keep: Rect[] = discWordRects(open, camera, box.width, box.height);
-    for (const sel of [".now-tag", ".room-sign"]) {
-      const r = document.querySelector(sel)?.getBoundingClientRect();
-      if (r && r.width && r.height)
+    const others = [
+      ...document.querySelectorAll(".now-tag, .room-sign, .rim-tag"),
+    ].filter((e) => e !== div && (e as HTMLElement).style.display !== "none");
+    for (const e of others) {
+      const r = e.getBoundingClientRect();
+      if (r.width && r.height)
         keep.push({
           left: r.left - box.left,
           right: r.right - box.left,
@@ -98,17 +99,30 @@ export function RimLine() {
           bottom: r.bottom - box.top,
         });
     }
-    const at = rimTagAt(
-      px(rimToward(open, who)),
-      px(discCentre(open)),
-      rect,
-      half,
-      keep,
-    );
+    const at = rimTagAt(px(rim), px(discCentre(open)), rect, half, keep);
     if (!at) return hide();
     div.style.transform = `translate(${Math.round(box.left + at[0])}px, ${Math.round(box.top + at[1])}px) translate(-50%, -50%)`;
     div.style.visibility = "";
-    placed = { text, at, half, keep };
+    placed.set(div, { text, at, half, keep });
+  };
+  return { place, hide };
+}
+
+export function RimLine() {
+  const tag = useRimTag();
+  useFrame(() => {
+    const open = usePlayback.getState().open;
+    const line = open ? playheadLine() : null;
+    const who = line?.reporter;
+    const p = who ? placementOf(who) : null;
+    if (!open || !line || !who || !p || who === open || line.mark === "op")
+      return tag.hide();
+    tag.place(
+      `${line.who} · ${line.text}`,
+      p.color,
+      rimToward(open, who),
+      open,
+    );
   });
   return null;
 }

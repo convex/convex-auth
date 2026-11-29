@@ -599,12 +599,16 @@ button {
 }
 
 /* Another part's line at the open disc's rim: what the stop is about. */
-.tag.rim-line {
+/* A tag at the open disc's rim, placed each frame (`RimLine.tsx`). */
+.tag.rim-tag {
   position: fixed;
   left: 0;
   top: 0;
   z-index: 20;
   pointer-events: none;
+}
+
+.tag.rim-line {
   font-size: 16px;
   padding: 6px 12px;
   border: 1.5px solid currentColor;
