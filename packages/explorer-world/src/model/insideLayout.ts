@@ -182,9 +182,10 @@ export function stepsBox(
   shape: InsideShape,
   name: string,
   list: string,
-): { x: number; z: number; halfWidth: number; height: number } {
-  const w = nameWidth(list, NAME_SIZE.steps);
-  const h = nameHeight(list, NAME_SIZE.steps);
+): { x: number; z: number; halfWidth: number; height: number; size: number } {
+  const size = stepsSize(shape);
+  const w = nameWidth(list, size);
+  const h = nameHeight(list, size);
   const nameBottom =
     nameRise(shape, name) * UP.y - nameHeight(name, placeNameSize(shape)) / 2;
   const top = Math.min(shapeHeight(shape) * UP.y, nameBottom - 0.04);
@@ -193,8 +194,15 @@ export function stepsBox(
     z: (h / 2 - top) / UP.z,
     halfWidth: w / 2,
     height: h,
+    size,
   };
 }
+
+/** A step list's size, as a share of its place's name: no less, so it reads beside it. */
+export const STEPS_SHARE = 0.72;
+/** The size of a place's step list: at least {@link STEPS_SHARE} of its name's. */
+export const stepsSize = (shape: InsideShape) =>
+  Math.max(NAME_SIZE.steps, STEPS_SHARE * placeNameSize(shape));
 
 /** The gap between a place's step marks and its step list (m). */
 export const STEPS_GAP = 0.1;
@@ -275,7 +283,7 @@ function cellOf(inside: PartInside, place: Place, shape: InsideShape): Cell {
   const steps = stepsOf(inside, place.id);
   const text = reserveList(steps);
   const list = steps.length
-    ? ring + STEPS_GAP + nameWidth(text, NAME_SIZE.steps)
+    ? ring + STEPS_GAP + nameWidth(text, stepsSize(shape))
     : 0;
   // On the window: the name's top, and the list's bottom.
   const top =

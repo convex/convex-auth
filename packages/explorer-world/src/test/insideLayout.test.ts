@@ -10,6 +10,8 @@ import {
   heldRoute,
   heldSlots,
   heldTextAreas,
+  placeNameSize,
+  stepsBox,
   layInside,
   nameBoxes,
   SHAPE_SIZE,
@@ -152,6 +154,13 @@ describe("an opened part's names have room", () => {
     );
     expect(named.length).toBeGreaterThan(1);
   });
+});
+
+test("a place's step list reads beside its name: at least 0.7 of its size", () => {
+  for (const shape of ["class", "function", "member", "value"] as const)
+    expect(stepsBox(shape, "name", "step").size).toBeGreaterThanOrEqual(
+      0.7 * placeNameSize(shape),
+    );
 });
 
 describe("what the session manager holds has room", () => {

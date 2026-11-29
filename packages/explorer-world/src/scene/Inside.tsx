@@ -23,7 +23,9 @@ import {
   type Material,
   type Mesh,
   type MeshBasicMaterial,
+  type Camera,
   type Object3D,
+  PerspectiveCamera,
   Vector3,
 } from "three";
 import { doneBy } from "../model/done.ts";
@@ -210,6 +212,38 @@ export function Inside() {
       {open && <OpenPart key={open} id={open} />}
     </>
   );
+}
+
+/** Whether `o` and every group above it are shown. */
+const shownUp = (o: Object3D | null): boolean =>
+  !o || (o.visible && shownUp(o.parent));
+
+/**
+ * The names and step lists under `root` shown now (a group whose
+ * `userData.sized` names its place), each with the height of its font on
+ * the window (px).
+ */
+function textSizes(root: Object3D | null, camera: Camera, height: number) {
+  const out: { place: string; role: string; px: number }[] = [];
+  if (!root || !(camera instanceof PerspectiveCamera)) return out;
+  const at = new Vector3();
+  const scale = new Vector3();
+  root.traverse((g) => {
+    const role = g.userData.role as string | undefined;
+    if (!role || !shownUp(g)) return;
+    let px = 0;
+    g.traverse((o) => {
+      const t = o as Object3D & { fontSize?: number; fillOpacity?: number };
+      if (px || typeof t.fontSize !== "number" || !shownUp(o)) return;
+      o.getWorldPosition(at);
+      o.getWorldScale(scale);
+      const d = at.distanceTo(camera.position);
+      const tan = Math.tan(((camera.fov / 2) * Math.PI) / 180);
+      px = ((t.fontSize * scale.y) / (2 * d * tan)) * height;
+    });
+    if (px) out.push({ place: g.userData.sized as string, role, px });
+  });
+  return out;
 }
 
 /**
@@ -450,6 +484,13 @@ function OpenPart({
       place: s.place,
       lit: lit.has(s.id),
     }));
+  // For scripted checks: each member's name and step list shown now, and
+  // the height of a line of each on the window (px).
+  const camera = useThree((s) => s.camera);
+  const view = useThree((s) => s.size);
+  if (!closing)
+    (globalThis as { explorerTextSizes?: unknown }).explorerTextSizes = () =>
+      textSizes(stage.current, camera, view.height);
   // It opens and closes as a move, not a cut: the disc grows and fades
   // in, or shrinks and fades out.
   const stage = useRef<Group>(null);
@@ -619,34 +660,38 @@ function PlaceShape({
         <meshBasicMaterial color={tint} toneMapped={false} />
       </mesh>
       {own && !unused && (
-        <PlaceName
-          name={`${part}|${own.key}`}
-          entry={acting ? { ...own, priority: 99 } : own}
-          y={nameRise(shape, place.name)}
-          size={size}
-          bold={acting || shape === "class"}
-          quiet={!acting && !took}
-          color={acting ? "#ffd166" : took ? "#ffffff" : "#8b94b6"}
-        />
+        <group userData={{ sized: place.name, role: "name" }}>
+          <PlaceName
+            name={`${part}|${own.key}`}
+            entry={acting ? { ...own, priority: 99 } : own}
+            y={nameRise(shape, place.name)}
+            size={size}
+            bold={acting || shape === "class"}
+            quiet={!acting && !took}
+            color={acting ? "#ffd166" : took ? "#ffffff" : "#8b94b6"}
+          />
+        </group>
       )}
       {shown && steps && took && (
-        <StepList
-          name={`${part}|${steps.key}`}
-          entry={{ ...steps, text: shown, priority: acting ? 98 : 56 }}
-          box={stepsBox(shape, place.name, reserveList(all))}
-          lines={shown.split("\n").map((text, i) => {
-            const step = listed![i];
-            const more = !took.includes(step);
-            return {
-              text,
-              color: more ? "#8b94b6" : step === now ? "#ffd166" : "#ffe7b0",
-              bold: step === now,
-              pick: () => {
-                if (!more) goToStep(part, step);
-              },
-            };
-          })}
-        />
+        <group userData={{ sized: place.name, role: "steps" }}>
+          <StepList
+            name={`${part}|${steps.key}`}
+            entry={{ ...steps, text: shown, priority: acting ? 98 : 56 }}
+            box={stepsBox(shape, place.name, reserveList(all))}
+            lines={shown.split("\n").map((text, i) => {
+              const step = listed![i];
+              const more = !took.includes(step);
+              return {
+                text,
+                color: more ? "#8b94b6" : step === now ? "#ffd166" : "#ffe7b0",
+                bold: step === now,
+                pick: () => {
+                  if (!more) goToStep(part, step);
+                },
+              };
+            })}
+          />
+        </group>
       )}
     </group>
   );
@@ -667,7 +712,7 @@ function StepList({
   box: ReturnType<typeof stepsBox>;
   lines: { text: string; color: string; bold: boolean; pick: () => void }[];
 }) {
-  const size = NAME_SIZE.steps;
+  const size = box.size;
   const group = useDeclutter(`inside:${name}`, {
     chars: Math.max(...lines.map((l) => l.text.length)),
     lines: lines.length,
