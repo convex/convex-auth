@@ -20,7 +20,7 @@
  * has arrived it reads as waiting for the code; a stop whose pin or check
  * did not hold in this run says so.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { requestAction, useControls } from "../controls.ts";
 import { playByPlayOf, type PlayLine } from "../model/playByPlay.ts";
@@ -39,7 +39,9 @@ import {
   cancelChangeFrame,
   changeAt,
   frameChange,
+  freeRect,
 } from "../scene/storyFocus.ts";
+import { titleOf } from "../scene/Inside.tsx";
 import { heldAt } from "../insides.ts";
 import { NOT_KNOWN } from "../model/holdings.ts";
 import { project, usePlayback, world } from "../store.ts";
@@ -312,6 +314,43 @@ function HeldAtStop({ bound, i }: { bound: BoundStop[]; i: number }) {
   );
 }
 
+/**
+ * The open part's title, while a story shows it: one heading at the top
+ * middle of the window's free rectangle, so the part is always named in
+ * the same place, whatever the camera frames. The disc's own title is not
+ * drawn meanwhile (`Inside.tsx`).
+ */
+export function RoomSign() {
+  const story = useStory((s) => s.story);
+  const open = usePlayback((s) => s.open);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const place = () => {
+      frame = requestAnimationFrame(place);
+      const el = box.current;
+      const r = freeRect();
+      if (!el || !r) return;
+      const canvas = document.querySelector("canvas")?.getBoundingClientRect();
+      const left = (canvas?.left ?? 0) + (r.left + r.right) / 2;
+      // Over the camera's free rectangle, at the window's top edge: the
+      // story frames its changes below it.
+      const top = (canvas?.top ?? 0) + 14;
+      el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px) translateX(-50%)`;
+    };
+    place();
+    return () => cancelAnimationFrame(frame);
+  }, [story, open]);
+  if (!story || !open) return null;
+  const { label, path } = titleOf(open);
+  return (
+    <div className="room-sign" ref={box} aria-label={`Open: ${label}`}>
+      <span className="label">{label}</span>
+      {path && <span className="path">{path}</span>}
+    </div>
+  );
+}
+
 export function Story() {
   const { menu, story, at, skip, pending, camera, staged, elsewhere, beat } =
     useStory();
@@ -469,183 +508,190 @@ export function Story() {
   );
 
   return (
-    <aside className="story panel" aria-label={`Story: ${story.title}`}>
-      <header>
-        <span className="title">{story.title}</span>
-        <span className="count">
-          {at < 0 ? `${n} stops` : `${at + 1} / ${n}`}
-        </span>
-        <button
-          className="close"
-          onClick={() => {
-            stopBeats();
-            useStory.setState({
-              story: null,
-              at: -1,
-              pending: null,
-              staged: null,
-              elsewhere: false,
-            });
-          }}
-          title="Exit the story; the world stays as it is"
-        >
-          Exit
-        </button>
-      </header>
-      {press && (at < 0 || !bound.section) && (
-        <div className="press">
+    <>
+      <RoomSign />
+      <aside className="story panel" aria-label={`Story: ${story.title}`}>
+        <header>
+          <span className="title">{story.title}</span>
+          <span className="count">
+            {at < 0 ? `${n} stops` : `${at + 1} / ${n}`}
+          </span>
           <button
-            onClick={(e) => {
-              e.currentTarget.blur();
-              pressNow();
+            className="close"
+            onClick={() => {
+              stopBeats();
+              useStory.setState({
+                story: null,
+                at: -1,
+                pending: null,
+                staged: null,
+                elsewhere: false,
+              });
             }}
-            disabled={busy || action?.enabled === false}
-            title={action?.reason ?? undefined}
+            title="Exit the story; the world stays as it is"
           >
-            Press {press.label}
+            Exit
           </button>
-          <span className="state">{pressState}</span>
-        </div>
-      )}
-      {at < 0 ? (
-        story.about && <p className="say">{story.about}</p>
-      ) : b ? (
-        <>
-          <p className={`say${b.status === "note" ? " note" : ""}`}>
-            {b.stop.say}
-          </p>
-          {b.status === "note" ? (
-            <p className="status note">
-              A note: not something the code reported.
-            </p>
-          ) : b.status === "missing" ? (
-            <p className="status missing">This did not happen in this run.</p>
-          ) : b.status === "waiting" ? (
-            <p className="status waiting">Waiting for the code.</p>
-          ) : (
-            <p className="status reported">
-              {b.to ? "From " : ""}
-              {lineSaid(b.line!)}
-              {b.to && <> to {lineSaid(b.to)}</>}
-            </p>
-          )}
-          {beat && (
-            <p className={`beat${beat.paused ? " paused" : ""}`}>
-              <span className="of">
-                Line {beat.at + 1} of {beat.of}
-                {beat.paused ? ", paused" : ""}:
-              </span>{" "}
-              {lineSaid(beat.line)}
-            </p>
-          )}
-          {b.status === "holds" && <HeldAtStop bound={bound.stops} i={at} />}
-          {b.stop.look?.inside && b.status !== "missing" && (
-            <p className="inside">
-              Inside: <code>{b.stop.look.inside}</code>
-            </p>
-          )}
-          {b.checks.length > 0 && (
-            <ul className="checks">
-              {b.checks.map((c, i) => (
-                <li key={i} className={c.status}>
-                  <span className="mark" aria-hidden>
-                    {MARK[c.status]}
-                  </span>
-                  {c.check.say}
-                  {c.status === "missing" && (
-                    <span className="why"> This did not hold in this run.</span>
-                  )}
-                  {c.status === "waiting" && (
-                    <span className="why"> Waiting for the code.</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      ) : null}
-      {b?.line && elsewhere && (
-        <p className="left">
-          This stop is about another part; the view is left as it is.
-        </p>
-      )}
-      {/* While "Play to next" frames each line, the view is the story's. */}
-      {b?.line && !elsewhere && !beat && staged && openedOn !== staged && (
-        <p className="left">
-          You have left this stop's view.{" "}
-          <button
-            onClick={(e) => {
-              e.currentTarget.blur();
-              show(b, true);
-            }}
-          >
-            Back to this stop
-          </button>
-        </p>
-      )}
-      <div className="camera">
-        <label title="Whether Next and Back take the camera to the stop">
-          <input
-            type="checkbox"
-            checked={camera}
-            onChange={(e) => {
-              setStoryCamera(e.currentTarget.checked);
-              e.currentTarget.blur();
-            }}
-          />
-          Camera follows the story
-        </label>
-        {(!camera || elsewhere) && b?.line && (
-          <button
-            className="go"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              show(b, true);
-            }}
-            title="Take the camera to this stop, this once"
-          >
-            Go there
-          </button>
+        </header>
+        {press && (at < 0 || !bound.section) && (
+          <div className="press">
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                pressNow();
+              }}
+              disabled={busy || action?.enabled === false}
+              title={action?.reason ?? undefined}
+            >
+              Press {press.label}
+            </button>
+            <span className="state">{pressState}</span>
+          </div>
         )}
-      </div>
-      <footer>
-        <button
-          onClick={(e) => {
-            e.currentTarget.blur();
-            go(at - 1);
-          }}
-          disabled={at < 0}
-          title="Back ([)"
-        >
-          Back
-        </button>
-        <button
-          onClick={(e) => {
-            e.currentTarget.blur();
-            playToNext();
-          }}
-          disabled={
-            !beat && (at < 0 || !b?.line || playUntil(bound.stops, at) === null)
-          }
-          title={
-            beat
-              ? "Pause or resume, on this line (p or Space)"
-              : "Play line by line from this stop to the next, then hold (p)"
-          }
-        >
-          {!beat ? "Play to next" : beat.paused ? "Resume" : "Pause"}
-        </button>
-        <button
-          onClick={(e) => {
-            e.currentTarget.blur();
-            go(at + 1);
-          }}
-          disabled={at >= n - 1}
-          title="Next (])"
-        >
-          {at < 0 ? "Begin" : "Next"}
-        </button>
-      </footer>
-    </aside>
+        {at < 0 ? (
+          story.about && <p className="say">{story.about}</p>
+        ) : b ? (
+          <>
+            <p className={`say${b.status === "note" ? " note" : ""}`}>
+              {b.stop.say}
+            </p>
+            {b.status === "note" ? (
+              <p className="status note">
+                A note: not something the code reported.
+              </p>
+            ) : b.status === "missing" ? (
+              <p className="status missing">This did not happen in this run.</p>
+            ) : b.status === "waiting" ? (
+              <p className="status waiting">Waiting for the code.</p>
+            ) : (
+              <p className="status reported">
+                {b.to ? "From " : ""}
+                {lineSaid(b.line!)}
+                {b.to && <> to {lineSaid(b.to)}</>}
+              </p>
+            )}
+            {beat && (
+              <p className={`beat${beat.paused ? " paused" : ""}`}>
+                <span className="of">
+                  Line {beat.at + 1} of {beat.of}
+                  {beat.paused ? ", paused" : ""}:
+                </span>{" "}
+                {lineSaid(beat.line)}
+              </p>
+            )}
+            {b.status === "holds" && <HeldAtStop bound={bound.stops} i={at} />}
+            {b.stop.look?.inside && b.status !== "missing" && (
+              <p className="inside">
+                Inside: <code>{b.stop.look.inside}</code>
+              </p>
+            )}
+            {b.checks.length > 0 && (
+              <ul className="checks">
+                {b.checks.map((c, i) => (
+                  <li key={i} className={c.status}>
+                    <span className="mark" aria-hidden>
+                      {MARK[c.status]}
+                    </span>
+                    {c.check.say}
+                    {c.status === "missing" && (
+                      <span className="why">
+                        {" "}
+                        This did not hold in this run.
+                      </span>
+                    )}
+                    {c.status === "waiting" && (
+                      <span className="why"> Waiting for the code.</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : null}
+        {b?.line && elsewhere && (
+          <p className="left">
+            This stop is about another part; the view is left as it is.
+          </p>
+        )}
+        {/* While "Play to next" frames each line, the view is the story's. */}
+        {b?.line && !elsewhere && !beat && staged && openedOn !== staged && (
+          <p className="left">
+            You have left this stop's view.{" "}
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur();
+                show(b, true);
+              }}
+            >
+              Back to this stop
+            </button>
+          </p>
+        )}
+        <div className="camera">
+          <label title="Whether Next and Back take the camera to the stop">
+            <input
+              type="checkbox"
+              checked={camera}
+              onChange={(e) => {
+                setStoryCamera(e.currentTarget.checked);
+                e.currentTarget.blur();
+              }}
+            />
+            Camera follows the story
+          </label>
+          {(!camera || elsewhere) && b?.line && (
+            <button
+              className="go"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                show(b, true);
+              }}
+              title="Take the camera to this stop, this once"
+            >
+              Go there
+            </button>
+          )}
+        </div>
+        <footer>
+          <button
+            onClick={(e) => {
+              e.currentTarget.blur();
+              go(at - 1);
+            }}
+            disabled={at < 0}
+            title="Back ([)"
+          >
+            Back
+          </button>
+          <button
+            onClick={(e) => {
+              e.currentTarget.blur();
+              playToNext();
+            }}
+            disabled={
+              !beat &&
+              (at < 0 || !b?.line || playUntil(bound.stops, at) === null)
+            }
+            title={
+              beat
+                ? "Pause or resume, on this line (p or Space)"
+                : "Play line by line from this stop to the next, then hold (p)"
+            }
+          >
+            {!beat ? "Play to next" : beat.paused ? "Resume" : "Pause"}
+          </button>
+          <button
+            onClick={(e) => {
+              e.currentTarget.blur();
+              go(at + 1);
+            }}
+            disabled={at >= n - 1}
+            title="Next (])"
+          >
+            {at < 0 ? "Begin" : "Next"}
+          </button>
+        </footer>
+      </aside>
+    </>
   );
 }
