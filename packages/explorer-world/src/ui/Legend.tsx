@@ -1,8 +1,8 @@
 /**
  * The legend: what each ring and shape on the map is, by its silhouette
  * (`scene/silhouettes.ts`) in its kind's colour and the kind's noun, for
- * the kinds of part on the map, under the two sides (client code, the
- * backend). A ring inside a district is a group of its parts, which has
+ * the kinds of part on the map, under their sides (client code, the
+ * backend, outside both). A ring inside a district is a group of its parts, which has
  * no kind of its own. It is a folded chip until the viewer opens it, and
  * folds itself while a part is open or a story is on.
  */
@@ -51,16 +51,27 @@ function rows(onSide: (id: string) => boolean): Row[] {
   return out;
 }
 
-/** The two sides: client code (islands of the client zone), and the backend. */
+/**
+ * The sides: client code (islands of the client zone), the backend, and
+ * what is outside both (callers and outside services, standing on no
+ * island of either).
+ */
 function sides(): { side: string; rows: Row[] }[] {
-  const zone = (id: string) => {
-    const top = topIsland(id) ?? id;
-    return world.layout.islands.find((i) => i.id === top)?.zone;
+  const sideOf = (id: string) => {
+    const top = topIsland(id);
+    const zone = top
+      ? world.layout.islands.find((i) => i.id === top)?.zone
+      : undefined;
+    return !top || zone === "external"
+      ? "outside"
+      : zone === "client"
+        ? "client"
+        : "backend";
   };
-  const isClient = (id: string) => zone(id) === "client";
   return [
-    { side: "Client side", rows: rows(isClient) },
-    { side: "Backend", rows: rows((id) => !isClient(id)) },
+    { side: "Client side", rows: rows((id) => sideOf(id) === "client") },
+    { side: "Backend", rows: rows((id) => sideOf(id) === "backend") },
+    { side: "Outside", rows: rows((id) => sideOf(id) === "outside") },
   ].filter((s) => s.rows.length);
 }
 
