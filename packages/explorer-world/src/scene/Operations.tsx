@@ -29,13 +29,17 @@ import { loadName, type OpLoad, type OpPath } from "../model/operations.ts";
 import type { Cargo } from "../model/recording.ts";
 import { currentState, hover, usePlayback, world } from "../store.ts";
 import { isDrag } from "./clicks.ts";
-import { atPeak } from "./focus.ts";
+import { atPeak, storyMove } from "./focus.ts";
 import { lineEnd } from "./Inside.tsx";
 import { openDisc, rimMeets } from "./rim.ts";
 import { anchorPosition } from "./look.ts";
 import { TONE_COLORS } from "./palette.ts";
 import { CargoMesh, cargoLook, heldPlace } from "./Travellers.tsx";
 import { useRimTag } from "./RimLine.tsx";
+import { useStory } from "../ui/Story.tsx";
+
+/** In a story, nothing on the map is lit while the camera moves. */
+const quietMove = () => storyMove.on && !!useStory.getState().story;
 
 /** Shown seconds an operation stays at its last place before it fades. */
 const WHITE = new Color("#ffffff");
@@ -246,7 +250,9 @@ function Operation({ op }: { op: OpPath }) {
         r * (op.unasked ? 0.6 : 1) * (0.6 + 0.4 * fade) * (rim ? 0.45 : 1),
       );
       g.visible = !(
-        arrived(op, along, usePlayback.getState().open) || underDisc(at)
+        arrived(op, along, usePlayback.getState().open) ||
+        underDisc(at) ||
+        quietMove()
       );
       const open = usePlayback.getState().open;
       if (rim && g.visible && fade > 0.05 && open)
@@ -289,7 +295,7 @@ function Operation({ op }: { op: OpPath }) {
       }
       l.geometry.setPositions(flat);
       l.material.opacity = fade;
-      l.visible = !within;
+      l.visible = !within && !quietMove();
       l.material.blending = AdditiveBlending;
       l.material.depthWrite = false;
     }
