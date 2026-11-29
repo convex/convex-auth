@@ -56,14 +56,19 @@ describe("a part opened on purpose", () => {
     expect(off).toMatchObject({ open: "session", kept: false, left: true });
   });
 
-  test("is not let go while the camera is still flying there", () => {
+  test("is open while the camera is still flying there", () => {
     const flying = chooseOpen(
       at(60),
       "session",
-      opened({ arrived: false }),
+      opened({ arrived: false, onScreen: false }),
       reach,
     );
-    expect(flying).toMatchObject({ open: null, left: false });
+    expect(flying).toMatchObject({
+      open: "session",
+      kept: false,
+      arrived: false,
+      left: false,
+    });
     const there = chooseOpen(
       at(15),
       "session",

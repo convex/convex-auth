@@ -5,8 +5,8 @@
  * until the viewer closes it (the card's ✕, another selection, Home) or
  * moves clearly away from it: farther than KEEP_OPEN times the distance it
  * was framed from, or with it off the window. Orbiting, panning and zooming
- * in keep it. Until the camera has first come within that reach (its flight
- * there), it is open by the rule for the others.
+ * in keep it. It is open from the moment it is opened: through its flight
+ * there too, so the move has its disc to go to.
  *
  * Otherwise a part opens by distance: the selected one from nearer than
  * `selected`, else the nearest within `near`.
@@ -59,6 +59,8 @@ export function chooseOpen(
   const mine = opened && candidates.find((c) => c.id === opened.id);
   if (opened && mine && keepsOpened(opened, mine.distance))
     return { open: opened.id, kept: true, arrived: true, left: false };
+  if (opened && mine && !opened.arrived)
+    return { open: opened.id, kept: false, arrived: false, left: false };
   let best: string | null = null;
   let bestD = Infinity;
   for (const c of candidates) {
