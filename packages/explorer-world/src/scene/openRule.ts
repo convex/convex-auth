@@ -4,7 +4,9 @@
  * A part opened on purpose (Open up, a story's stop) stays open and framed
  * until the viewer closes it (the card's ✕, another selection, Home) or
  * moves clearly away from it: farther than KEEP_OPEN times the distance it
- * was framed from, or with it off the window. Orbiting, panning and zooming
+ * was framed from, or with it off the window. The story's own moves never
+ * count as moving away: a first visit frames the whole part, then glides
+ * to a nearer frame, and the farther camera is not the viewer's doing. Orbiting, panning and zooming
  * in keep it. It is open from the moment it is opened: through its flight
  * there too, so the move has its disc to go to.
  *
@@ -32,6 +34,8 @@ export interface Opened {
   onScreen: boolean;
   /** The camera has been within reach since it was opened. */
   arrived: boolean;
+  /** A story's own move is taking the camera to it now. */
+  moving?: boolean;
 }
 
 export interface OpenChoice {
@@ -57,7 +61,7 @@ export function chooseOpen(
   reach: { selected: number; near: number },
 ): OpenChoice {
   const mine = opened && candidates.find((c) => c.id === opened.id);
-  if (opened && mine && keepsOpened(opened, mine.distance))
+  if (opened && mine && (opened.moving || keepsOpened(opened, mine.distance)))
     return { open: opened.id, kept: true, arrived: true, left: false };
   if (opened && mine && !opened.arrived)
     return { open: opened.id, kept: false, arrived: false, left: false };

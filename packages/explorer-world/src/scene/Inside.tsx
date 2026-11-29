@@ -65,6 +65,7 @@ import { openDisc, useDeclutter } from "./Labels.tsx";
 import { chooseOpen, type Opened } from "./openRule.ts";
 import { Held, memberRoutes } from "./Held.tsx";
 import { freeRect } from "./storyFocus.ts";
+import { storyMove } from "./focus.ts";
 import { nowTagAt, type Px } from "../model/nowTag.ts";
 import { anchorPosition, placementOf } from "./look.ts";
 
@@ -174,6 +175,7 @@ export function Inside() {
         onScreen:
           centre.z < 1 && Math.abs(centre.x) <= 1 && Math.abs(centre.y) <= 1,
         arrived: s.openedArrived,
+        moving: storyMove.on,
       };
     }
     const choice = chooseOpen(candidates, sel, opened, {

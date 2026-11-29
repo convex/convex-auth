@@ -56,6 +56,19 @@ describe("a part opened on purpose", () => {
     expect(off).toMatchObject({ open: "session", kept: false, left: true });
   });
 
+  test("is kept through a story's own move, however far the camera starts", () => {
+    // A first visit: the whole part from 21 m, then the change from 9 m.
+    const o = opened({ reach: 9.2, moving: true });
+    expect(chooseOpen(at(21), "session", o, reach)).toMatchObject({
+      open: "session",
+      kept: true,
+      left: false,
+    });
+    expect(
+      chooseOpen(at(21), "session", { ...o, moving: false }, reach).left,
+    ).toBe(true);
+  });
+
   test("is open while the camera is still flying there", () => {
     const flying = chooseOpen(
       at(60),
