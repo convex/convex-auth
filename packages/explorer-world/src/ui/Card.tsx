@@ -382,6 +382,8 @@ export function Card() {
   const detail = usePlayback((s) => s.detail);
   const framed = usePlayback(framedPart);
   const inStory = useStory((s) => s.story !== null);
+  const staged = useStory((s) => s.staged);
+  const opening = usePlayback((s) => s.openedOn);
   usePlayback((s) => Math.floor(s.time * 4));
   usePlayback((s) => s.version);
   const box = useRef<HTMLElement>(null);
@@ -437,7 +439,15 @@ export function Card() {
   // In a story, the opened part's disc carries its title: its card would
   // only repeat it, and take the disc's room. A member's or a holding's
   // card still shows.
-  if (inStory && selected.type === "part" && selected.id === framed)
+  // Nor while the story takes the camera there to open it: the card would
+  // stand in the middle of the flight, over the scene.
+  if (
+    inStory &&
+    selected.type === "part" &&
+    (selected.id === framed ||
+      selected.id === opening ||
+      selected.id === staged)
+  )
     return null;
   const state = currentState();
   const c = cardOf(selected, state);
