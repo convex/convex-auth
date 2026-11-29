@@ -60,7 +60,7 @@
       ]
     },
     {
-      "say": "The session in memory is loading while the session manager reads storage. The stored access token came back empty; the stored refresh token is being read.",
+      "say": "The session in memory is loading while the session manager reads storage. The stored access token has been read; the stored refresh token is being read.",
       "pin": {
         "step": "storage.read.asked",
         "detail": {
@@ -233,7 +233,7 @@
       ]
     },
     {
-      "say": "Only now does the first start finish: the session in memory goes from loading to signed out. It is in step with the stored access token, which is empty.",
+      "say": "Only now does the first start finish: the session in memory leaves loading and takes what was read. It is in step with the stored access token.",
       "pin": {
         "step": "state",
         "detail": {
@@ -262,11 +262,11 @@
           }
         },
         {
-          "say": "The session in memory is signed out.",
+          "say": "The session in memory is no longer loading.",
           "held": {
             "part": "module:browser/sessionManager",
             "id": "session",
-            "value": "signed out"
+            "not": "loading"
           }
         }
       ]

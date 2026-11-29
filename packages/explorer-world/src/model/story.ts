@@ -62,7 +62,8 @@ export interface Check {
   say: string;
   has?: Match;
   not?: Match;
-  held?: HeldRef & { value: string };
+  /** A holding's words at the stop: equal to `value`, or other than `not`. */
+  held?: HeldRef & ({ value: string } | { not: string });
 }
 
 export interface StoryStop {
@@ -248,7 +249,11 @@ function checkOf(
   if (check.held) {
     // At the moment the stop shows: just after its line plays.
     const text = held?.(check.held.part, check.held.id, line.at + 0.02);
-    if (text === check.held.value) return { check, status: "holds" };
+    const ok =
+      "value" in check.held
+        ? text === check.held.value
+        : text !== null && text !== undefined && text !== check.held.not;
+    if (ok) return { check, status: "holds" };
     return { check, status: complete ? "missing" : "waiting" };
   }
   const op = line.op;
@@ -331,12 +336,15 @@ export function readStory(json: unknown, name: string): Story {
       if ([c.has, c.not, c.held].filter(Boolean).length !== 1)
         fail(`a check of stop ${i + 1} needs one of has, not or held`);
       if (c.held) {
+        const h = c.held as HeldRef & { value?: unknown; not?: unknown };
         if (
-          typeof c.held.part !== "string" ||
-          typeof c.held.id !== "string" ||
-          typeof c.held.value !== "string"
+          typeof h.part !== "string" ||
+          typeof h.id !== "string" ||
+          (typeof h.value === "string") === (typeof h.not === "string")
         )
-          fail(`a held check of stop ${i + 1} needs a part, an id and a value`);
+          fail(
+            `a held check of stop ${i + 1} needs a part, an id and a value or a not`,
+          );
         continue;
       }
       ms.push((c.has ?? c.not)!);

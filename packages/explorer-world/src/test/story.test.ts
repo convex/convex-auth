@@ -254,6 +254,58 @@ describe("a holding at a stop", () => {
   });
 });
 
+test("a held check can say what a holding is not, so it holds signed in or out", () => {
+  const [b] = bindTo(
+    reloadStory([
+      {
+        say: "Memory takes what it read.",
+        pin: { step: "state", detail: { isLoading: false } },
+        checks: [
+          {
+            say: "Not loading.",
+            held: {
+              part: "module:browser/sessionManager",
+              id: "session",
+              not: "loading",
+            },
+          },
+          {
+            say: "Not signed out.",
+            held: {
+              part: "module:browser/sessionManager",
+              id: "session",
+              not: "signed out",
+            },
+          },
+        ],
+      },
+    ]),
+    events,
+  ).stops;
+  expect(b.checks.map((c) => c.status)).toEqual(["holds", "missing"]);
+  expect(() =>
+    readStory(
+      {
+        id: "a",
+        title: "A",
+        stops: [
+          {
+            say: "x",
+            pin: { step: "state" },
+            checks: [
+              {
+                say: "both",
+                held: { part: "p", id: "i", value: "a", not: "b" },
+              },
+            ],
+          },
+        ],
+      },
+      "a",
+    ),
+  ).toThrow(/a value or a not/);
+});
+
 describe("while the press is being recorded", () => {
   const scenario = events
     .map((e, i) => ({ e, i }))
