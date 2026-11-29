@@ -1029,6 +1029,31 @@ function crosses(p: DiscPoint, q: DiscPoint, a: Area): boolean {
 const inside = (p: DiscPoint, a: Area) =>
   p[0] > a[0] && p[0] < a[2] && p[1] > a[1] && p[1] < a[3];
 
+/** How far a line keeps from a holding's shape (m, from its middle). */
+const SHAPE_CLEARANCE = 0.32;
+
+/**
+ * The holdings' shapes, and (with `links`) the link between a pair that
+ * should agree: a line to one holding passing over another's shape, or
+ * along that link, would read as if it were about the other.
+ */
+function heldShapeAreas(lay: InsideLayout, links: boolean): Area[] {
+  const c = SHAPE_CLEARANCE;
+  const out: Area[] = lay.held.map((h) => [h.x - c, h.z - c, h.x + c, h.z + c]);
+  if (links)
+    for (const g of lay.agree) {
+      const [a, b] = g.pair.map((id) => lay.held.find((x) => x.slot.id === id));
+      if (a && b)
+        out.push([
+          Math.min(a.x, b.x),
+          Math.min(a.z, b.z) - 0.12,
+          Math.max(a.x, b.x),
+          Math.max(a.z, b.z) + 0.12,
+        ]);
+    }
+  return out;
+}
+
 /** Whether a line from a holding at `at` to `to` arrives from behind it: its words then stand below. */
 export const fromBehind = (at: DiscPoint, to: DiscPoint) =>
   to[1] < at[1] - 1e-3;
@@ -1046,10 +1071,12 @@ export function heldRoute(
   to: DiscPoint,
   radius: number,
   below?: (id: string) => boolean,
+  links = true,
 ): DiscPoint[] {
-  const areas = heldTextAreas(lay, below).filter(
-    (a) => !inside(from, a) && !inside(to, a),
-  );
+  const areas = [
+    ...heldTextAreas(lay, below),
+    ...heldShapeAreas(lay, links),
+  ].filter((a) => !inside(from, a) && !inside(to, a));
   const clear = (p: DiscPoint, q: DiscPoint) =>
     areas.every((a) => !crosses(p, q, a));
   if (clear(from, to)) return [from, to];

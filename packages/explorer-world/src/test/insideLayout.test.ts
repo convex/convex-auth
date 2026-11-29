@@ -114,6 +114,24 @@ function linesClear(lay: InsideLayout) {
     return null;
   };
   const bad: string[] = [];
+  // Nor over another holding's shape.
+  const overShape = (path: [number, number][], self: string) => {
+    for (let i = 1; i < path.length; i++)
+      for (let k = 1; k < 40; k++) {
+        const t = k / 40;
+        const x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t;
+        const z = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t;
+        const o = lay.held.find(
+          (g) =>
+            g.slot.id !== self &&
+            Math.abs(g.x - x) < 0.25 &&
+            Math.abs(g.z - z) < 0.25 &&
+            Math.hypot(path.at(-1)![0] - g.x, path.at(-1)![1] - g.z) > 0.5,
+        );
+        if (o) return o.slot.id;
+      }
+    return null;
+  };
   for (const h of lay.held) {
     const ends: [string, [number, number]][] = lay.places.map((p) => [
       p.place.name,
@@ -137,6 +155,11 @@ function linesClear(lay: InsideLayout) {
         below,
       );
       if (hit) bad.push(`${h.slot.id} → ${name} through ${hit}`);
+      const over = overShape(
+        heldRoute(lay, [h.x, h.z], to, lay.radius, below),
+        h.slot.id,
+      );
+      if (over) bad.push(`${h.slot.id} → ${name} over ${over}'s shape`);
     }
   }
   for (const g of lay.agree) {

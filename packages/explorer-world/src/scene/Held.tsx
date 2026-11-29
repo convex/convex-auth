@@ -719,6 +719,7 @@ function AgreeMark({
             [b.x - 0.3, b.z],
             lay.radius,
             below,
+            false,
           ).map(([x, z]) => [x, LINE_Y + 0.02, z] as [number, number, number])}
           color={words.color}
           lineWidth={words.width}
