@@ -80,6 +80,11 @@ export interface LaidHeld {
   rise: number;
   width: number;
   height: number;
+  /**
+   * Where its block's middle stands when its words go below its shape (a
+   * line arrives from behind it): over the disc, and in front of the shape.
+   */
+  below: { y: number; z: number };
 }
 
 /** The mark between two holdings that should agree, in front of them. */
@@ -401,8 +406,28 @@ export const HELD_REACH = {
 
 /** The height of the words of a pair's mark (m, grown). */
 const agreeHeight = () => nameHeight("h", HELD_SIZE.note);
-/** How far in front of its pair's shapes a pair's mark stands (m). */
-const agreeIn = () => HELD_REACH.r + 0.08 + agreeHeight() / 2 / UP.z;
+/**
+ * Where a holding's words stand below its shape, on the window: a line from
+ * behind it then reaches its shape without crossing them. Just over the
+ * disc, in front of the shape, the top of the words clear of the shape lit.
+ */
+export function heldBelow(height: number): { y: number; z: number } {
+  const y = 0.02 + (height / 2) * UP.y;
+  return {
+    y,
+    z: (UP.y * y + HELD_REACH.r * UP.z + 0.06 + height / 2) / UP.z,
+  };
+}
+/** How far in front of its shape a holding's words below reach (m, on the disc). */
+const belowReach = (height: number) =>
+  (HELD_REACH.r * UP.z + 0.06 + height) / UP.z;
+/**
+ * How far in front of its pair's shapes a pair's mark stands (m): below
+ * the words of either, when they stand below.
+ */
+const agreeIn = (blocks: { height: number }[]) =>
+  Math.max(...blocks.map((b) => belowReach(b.height))) +
+  (0.06 + agreeHeight() / 2) / UP.z;
 
 /** A row's cell of holdings: one, or a pair that should agree, side by side. */
 interface HeldCell extends Room {
@@ -427,7 +452,7 @@ function heldCell(slots: HeldSlot[]): HeldCell {
       left: half,
       right: half,
       back,
-      front: 0.36,
+      front: belowReach(blocks[0].height) + 0.14,
     };
   }
   const [a, b] = blocks;
@@ -438,7 +463,7 @@ function heldCell(slots: HeldSlot[]): HeldCell {
     left: a.width + PAIR_GAP / 2 + 0.14,
     right: b.width + PAIR_GAP / 2 + 0.14,
     back,
-    front: agreeIn() + agreeHeight() / 2 / UP.z + 0.16,
+    front: agreeIn(blocks) + agreeHeight() / 2 / UP.z + 0.16,
   };
 }
 
@@ -570,6 +595,7 @@ export function layInside(
                 x: x + c.at[i],
                 z,
                 rise: heldRise(c.blocks[i].height),
+                below: heldBelow(c.blocks[i].height),
                 ...c.blocks[i],
               }),
             );
@@ -577,7 +603,7 @@ export function layInside(
               agree.push({
                 pair: [c.slots[0].id, c.slots[1].id],
                 x: (c.at[0] + c.at[1]) / 2 + x,
-                z: z + agreeIn(),
+                z: z + agreeIn(c.blocks),
                 width: agreeWidth(c),
               });
           },
@@ -790,15 +816,19 @@ export function nameBoxes(
       height: nameHeight("T", NAME_SIZE.path),
     });
   }
+  // A holding's words, over its shape, and where they stand below it.
   for (const h of lay.held)
-    out.push({
-      of: `held:${h.slot.id}`,
-      x: h.x,
-      y: h.rise,
-      z: h.z,
-      halfWidth: h.width / 2,
-      height: h.height,
-    });
+    for (const at of [
+      { y: h.rise, z: h.z },
+      { y: h.below.y, z: h.z + h.below.z },
+    ])
+      out.push({
+        of: `held:${h.slot.id}`,
+        x: h.x,
+        ...at,
+        halfWidth: h.width / 2,
+        height: h.height,
+      });
   for (const a of lay.agree)
     out.push({
       of: `agree:${a.pair.join("+")}`,
@@ -946,18 +976,24 @@ type Area = [number, number, number, number];
  * elevations above: a text block stands `rise` over its shape and faces
  * the camera, so on the window it covers the disc behind its shape.
  */
-export function heldTextAreas(lay: InsideLayout): Area[] {
+export function heldTextAreas(
+  lay: InsideLayout,
+  below: (id: string) => boolean = () => false,
+): Area[] {
   return lay.held.map((h) => {
     let near = -Infinity;
     let far = Infinity;
+    const at = below(h.slot.id)
+      ? { y: h.below.y, z: h.z + h.below.z }
+      : { y: h.rise, z: h.z };
     for (const deg of VIEW_ELEVATIONS) {
       const a = (deg * Math.PI) / 180;
       const [up, back] = [Math.cos(a), Math.sin(a)];
       // On the window plane, v = up·y − back·z; the disc (y = 0) is at −back·z.
-      const top = up * h.rise + h.height / 2;
-      const bottom = up * h.rise - h.height / 2;
-      far = Math.min(far, h.z - top / back);
-      near = Math.max(near, h.z - bottom / back);
+      const top = up * at.y + h.height / 2;
+      const bottom = up * at.y - h.height / 2;
+      far = Math.min(far, at.z - top / back);
+      near = Math.max(near, at.z - bottom / back);
     }
     const m = TEXT_CLEARANCE;
     return [h.x - h.width / 2 - m, far - m, h.x + h.width / 2 + m, near + m];
@@ -993,6 +1029,10 @@ function crosses(p: DiscPoint, q: DiscPoint, a: Area): boolean {
 const inside = (p: DiscPoint, a: Area) =>
   p[0] > a[0] && p[0] < a[2] && p[1] > a[1] && p[1] < a[3];
 
+/** Whether a line from a holding at `at` to `to` arrives from behind it: its words then stand below. */
+export const fromBehind = (at: DiscPoint, to: DiscPoint) =>
+  to[1] < at[1] - 1e-3;
+
 /**
  * A line over an opened part's disc from `from` to `to` that passes
  * through no holding's text, as seen from the opened view: the
@@ -1005,8 +1045,9 @@ export function heldRoute(
   from: DiscPoint,
   to: DiscPoint,
   radius: number,
+  below?: (id: string) => boolean,
 ): DiscPoint[] {
-  const areas = heldTextAreas(lay).filter(
+  const areas = heldTextAreas(lay, below).filter(
     (a) => !inside(from, a) && !inside(to, a),
   );
   const clear = (p: DiscPoint, q: DiscPoint) =>

@@ -10,6 +10,7 @@ import {
   heldRoute,
   heldSlots,
   heldTextAreas,
+  fromBehind,
   placeNameSize,
   stepsBox,
   layInside,
@@ -85,8 +86,11 @@ function roomy(lay: InsideLayout, id: string) {
  * between the pair that agree, runs through a holding's text.
  */
 function linesClear(lay: InsideLayout) {
-  const areas = heldTextAreas(lay);
-  const through = (path: [number, number][]) => {
+  const through = (
+    path: [number, number][],
+    below: (id: string) => boolean = () => false,
+  ) => {
+    const areas = heldTextAreas(lay, below);
     const [from, to] = [path[0], path.at(-1)!];
     const ends = (a: number[]) =>
       [from, to].some(
@@ -123,7 +127,13 @@ function linesClear(lay: InsideLayout) {
       ]);
     }
     for (const [name, to] of ends) {
-      const hit = through(heldRoute(lay, [h.x, h.z], to, lay.radius));
+      // Its words stand below it when the line comes from behind.
+      const below = (id: string) =>
+        id === h.slot.id && fromBehind([h.x, h.z], to);
+      const hit = through(
+        heldRoute(lay, [h.x, h.z], to, lay.radius, below),
+        below,
+      );
       if (hit) bad.push(`${h.slot.id} → ${name} through ${hit}`);
     }
   }
@@ -144,6 +154,22 @@ describe("an opened part's names have room", () => {
       continue;
     test(id, () => roomy(lay, id));
   }
+
+  test("a member's line to the React provider's holding is one straight line", () => {
+    const project = prepareProject(PROJECTS["convex-auth"]);
+    const RC = "module:react/client";
+    const slots = heldSlots(table.holders[RC], [], NOT_KNOWN, () => true);
+    const lay = layInside(project.source.inside!.parts[RC], slots, []);
+    const [h] = lay.held;
+    expect(h.slot.id).toBe("provider");
+    for (const p of lay.places) {
+      const to: [number, number] = [p.x, p.z];
+      expect(fromBehind([h.x, h.z], to)).toBe(true);
+      const path = heldRoute(lay, [h.x, h.z], to, lay.radius, () => true);
+      expect(path, p.place.name).toHaveLength(2);
+    }
+    linesClear(lay);
+  });
 
   test("a part with few members is laid out as roomily as the session manager", () => {
     const client = layInside(

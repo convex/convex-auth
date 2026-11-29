@@ -31,6 +31,7 @@ import type {
   PartHoldings,
 } from "../model/holdings.ts";
 import {
+  fromBehind,
   heldRoute,
   HELD_SHAPE,
   HELD_SIZE,
@@ -151,6 +152,27 @@ export function Held({
   );
   if (!now || lay.held.length === 0) return null;
   const byId = new Map(now.holdings.map((h) => [h.id, h]));
+  // Each holding's lines first: a holding a line reaches from behind has
+  // its words below its shape, and every line goes around the words where
+  // they stand.
+  const linesBy = new Map<string, HeldLine[]>();
+  const below = new Set<string>();
+  for (const laid of lay.held) {
+    const h = byId.get(laid.slot.id);
+    if (!h) continue;
+    const lines = linesOf(
+      part,
+      h,
+      setNow(h, line),
+      now.open.filter((c) => c.holding === h.id),
+      centre,
+      radius,
+      placeOf,
+    );
+    linesBy.set(h.id, lines);
+    if (lines.some((l) => fromBehind([laid.x, laid.z], l.to))) below.add(h.id);
+  }
+  const isBelow = (id: string) => below.has(id);
   return (
     <>
       {lay.held.map((laid) => {
@@ -167,6 +189,7 @@ export function Held({
               changed={changed}
               calls={calls}
               selected={selected === h.id}
+              below={below.has(h.id)}
               keep={keep}
             />
             <HeldLines
@@ -174,11 +197,9 @@ export function Held({
               lay={lay}
               laid={laid}
               h={h}
-              changed={changed}
-              calls={calls}
-              centre={centre}
+              lines={linesBy.get(h.id) ?? []}
               radius={radius}
-              placeOf={placeOf}
+              below={isBelow}
               keep={keep}
             />
           </group>
@@ -190,6 +211,7 @@ export function Held({
           part={part}
           laid={a}
           lay={lay}
+          below={isBelow}
           agree={now.agree.find(
             (x) =>
               x.pair[0] === `${part}#${a.pair[0]}` &&
@@ -210,6 +232,7 @@ function HeldThing({
   changed,
   calls,
   selected,
+  below,
   keep,
 }: {
   part: string;
@@ -218,6 +241,8 @@ function HeldThing({
   changed: boolean;
   calls: OpenCall[];
   selected: boolean;
+  /** Its words stand below its shape: a line reaches it from behind. */
+  below: boolean;
   keep: () => boolean;
 }) {
   const known = h.value !== null;
@@ -281,6 +306,7 @@ function HeldThing({
       <HeldBlock
         name={`${part}|held:${h.id}`}
         laid={laid}
+        below={below}
         lines={[
           {
             text: h.name,
@@ -327,12 +353,14 @@ interface BlockLine {
 function HeldBlock({
   name,
   laid,
+  below,
   lines,
   onPick,
   keep,
 }: {
   name: string;
   laid: LaidHeld;
+  below: boolean;
   lines: BlockLine[];
   onPick: (e: ThreeEvent<MouseEvent>) => void;
   keep: () => boolean;
@@ -352,7 +380,10 @@ function HeldBlock({
   const left = -laid.width / 2 / NAME_GROW;
   let y = laid.height / 2 / NAME_GROW;
   return (
-    <group ref={group} position={[0, laid.rise, 0]}>
+    <group
+      ref={group}
+      position={below ? [0, laid.below.y, laid.below.z] : [0, laid.rise, 0]}
+    >
       <KeepSize distance={5} max={NAME_GROW}>
         <Billboard>
           {lines.map((l, i) => {
@@ -396,8 +427,14 @@ function Change({
   onPick: (e: ThreeEvent<MouseEvent>) => void;
 }) {
   const before = `${line.before ?? "not known yet"} → `;
-  // Where the new value starts: after the old one, as drawn.
-  const [shift, setShift] = useState(() => before.length * line.size * 0.6);
+  // Where the new value starts: after the old one, as drawn. Until the old
+  // one is measured as it now reads, the new one is not drawn: drawn at a
+  // guess, or at the width of an old text, they would overlap.
+  const [measured, setMeasured] = useState<{
+    text: string;
+    shift: number;
+  } | null>(null);
+  const shift = measured?.text === before ? measured.shift : null;
   return (
     <group position={at} onClick={onPick}>
       <Label
@@ -410,26 +447,44 @@ function Change({
         renderOrder={1}
         onSync={(mesh: { textRenderInfo?: { blockBounds?: number[] } }) => {
           const b = mesh.textRenderInfo?.blockBounds;
-          if (b) setShift(b[2] - b[0] + line.size * 0.25);
+          if (b)
+            setMeasured({
+              text: before,
+              shift: b[2] - b[0] + line.size * 0.25,
+            });
         }}
       >
         {before}
       </Label>
-      <Label
-        position={[shift, 0, 0]}
-        fontSize={line.size}
-        color={line.color}
-        outlineWidth={line.size * 0.1}
-        outlineColor="#03050a"
-        weight="bold"
-        anchorX="left"
-        anchorY="middle"
-        renderOrder={1}
-      >
-        {line.text}
-      </Label>
+      {shift !== null && (
+        <Label
+          position={[shift, 0, 0]}
+          fontSize={line.size}
+          color={line.color}
+          outlineWidth={line.size * 0.1}
+          outlineColor="#03050a"
+          weight="bold"
+          anchorX="left"
+          anchorY="middle"
+          renderOrder={1}
+        >
+          {line.text}
+        </Label>
+      )}
     </group>
   );
+}
+
+/** A line from a holding (see {@link linesOf}). */
+interface HeldLine {
+  key: string;
+  /** Its far end, on the disc (m, from the centre). */
+  to: [number, number];
+  color: string;
+  width: number;
+  dashed?: boolean;
+  /** The part it runs toward, named at the rim. */
+  name?: string;
 }
 
 /**
@@ -437,37 +492,16 @@ function Change({
  * toward the part that did; to the rim toward the part an open call asked;
  * to the rim toward the part it is tied to, named there.
  */
-function HeldLines({
-  part,
-  lay,
-  laid,
-  h,
-  changed,
-  calls,
-  centre,
-  radius,
-  placeOf,
-  keep,
-}: {
-  part: string;
-  lay: InsideLayout;
-  laid: LaidHeld;
-  h: HoldingAt;
-  changed: boolean;
-  calls: OpenCall[];
-  centre: Vector3;
-  radius: number;
-  placeOf: (step: string) => { x: number; z: number } | null;
-  keep: () => boolean;
-}) {
-  const out: {
-    key: string;
-    to: [number, number];
-    color: string;
-    width: number;
-    dashed?: boolean;
-    name?: string;
-  }[] = [];
+function linesOf(
+  part: string,
+  h: HoldingAt,
+  changed: boolean,
+  calls: OpenCall[],
+  centre: Vector3,
+  radius: number,
+  placeOf: (step: string) => { x: number; z: number } | null,
+): HeldLine[] {
+  const out: HeldLine[] = [];
   const toRim = (other: string) => rimToward(part, other, centre, radius);
   let litToward: string | null = null;
   if (changed && h.setBy) {
@@ -514,13 +548,36 @@ function HeldLines({
         name: labelOf(h.tie),
       });
   }
+  return out;
+}
+
+/** A holding's lines, drawn around the holdings' words. */
+function HeldLines({
+  part,
+  lay,
+  laid,
+  h,
+  lines: out,
+  radius,
+  below,
+  keep,
+}: {
+  part: string;
+  lay: InsideLayout;
+  laid: LaidHeld;
+  h: HoldingAt;
+  lines: HeldLine[];
+  radius: number;
+  below: (id: string) => boolean;
+  keep: () => boolean;
+}) {
   return (
     <>
       {out.map((l) => (
         <group key={l.key}>
           <Line
             // Around the holdings' text, never through it.
-            points={heldRoute(lay, [laid.x, laid.z], l.to, radius).map(
+            points={heldRoute(lay, [laid.x, laid.z], l.to, radius, below).map(
               ([x, z]) => [x, LINE_Y, z] as [number, number, number],
             )}
             color={l.color}
@@ -619,11 +676,13 @@ function AgreeMark({
   laid,
   lay,
   agree,
+  below,
   keep,
 }: {
   part: string;
   laid: LaidAgree;
   lay: InsideLayout;
+  below: (id: string) => boolean;
   agree: OutOfStep | undefined;
   keep: () => boolean;
 }) {
@@ -649,6 +708,7 @@ function AgreeMark({
             [a.x + 0.3, a.z],
             [b.x - 0.3, b.z],
             lay.radius,
+            below,
           ).map(([x, z]) => [x, LINE_Y + 0.02, z] as [number, number, number])}
           color={words.color}
           lineWidth={words.width}
