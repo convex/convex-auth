@@ -114,6 +114,23 @@ describe("story 1 on a reload", () => {
     expect(settled.line!.op).toBe(start.line!.op);
   });
 
+  test("the React provider's stops look at it, opened, and watch it", () => {
+    const provider = bound.stops.filter(
+      (b) => b.line?.reporter === "module:react/client",
+    );
+    expect(provider.map((b) => bound.stops.indexOf(b) + 1)).toEqual([1, 4, 6]);
+    for (const b of provider) {
+      expect(b.stop.look).toEqual({ part: "module:react/client", open: true });
+      expect(b.stop.holdings?.[0]).toEqual({
+        part: "module:react/client",
+        id: "provider",
+      });
+    }
+    // The look moves between the provider and the session manager five times.
+    const looks = bound.stops.flatMap((b) => b.stop.look?.part ?? []);
+    expect(looks.filter((p, i) => i > 0 && p !== looks[i - 1])).toHaveLength(5);
+  });
+
   test("play to next holds at the next stop's line", () => {
     expect(playUntil(bound.stops, 0)).toBe(bound.stops[1].line!.at + 0.02);
     // The last pinned stop goes on to nothing.

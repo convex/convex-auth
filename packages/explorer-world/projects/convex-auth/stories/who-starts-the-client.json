@@ -8,16 +8,33 @@
   },
   "stops": [
     {
-      "say": "The page loads and React mounts the React provider (the auth provider). It is the part that starts the client.",
+      "say": "React mounts the React provider. The provider starts the client.",
       "pin": {
         "step": "provider.mount"
       },
       "look": {
-        "part": "module:react/client"
-      }
+        "part": "module:react/client",
+        "open": true
+      },
+      "holdings": [
+        {
+          "part": "module:react/client",
+          "id": "provider"
+        }
+      ],
+      "checks": [
+        {
+          "say": "The React provider is mounted.",
+          "held": {
+            "part": "module:react/client",
+            "id": "provider",
+            "value": "mounted"
+          }
+        }
+      ]
     },
     {
-      "say": "The session manager (the client) starts. First it attaches its storage listener to localStorage: from now on it hears what other tabs change there.",
+      "say": "The session manager (the client) starts. Its storage listener is now listening.",
       "pin": {
         "step": "crossTab.listen"
       },
@@ -43,7 +60,7 @@
       ]
     },
     {
-      "say": "It reports that it is loading, then reads both keys from storage, one after the other. The stored access token came back empty; the stored refresh token is being read now. Memory does not take what it read yet: it is still loading.",
+      "say": "The session in memory is loading while the session manager reads storage. The stored access token came back empty; the stored refresh token is being read.",
       "pin": {
         "step": "storage.read.asked",
         "detail": {
@@ -88,17 +105,33 @@
       ]
     },
     {
-      "say": "React's StrictMode unmounts the React provider on purpose, in development only.",
+      "say": "React's StrictMode unmounts the React provider, on purpose, in development only.",
       "pin": {
         "step": "provider.unmount"
       },
       "look": {
-        "part": "module:browser/sessionManager",
+        "part": "module:react/client",
         "open": true
-      }
+      },
+      "holdings": [
+        {
+          "part": "module:react/client",
+          "id": "provider"
+        }
+      ],
+      "checks": [
+        {
+          "say": "The React provider is unmounted.",
+          "held": {
+            "part": "module:react/client",
+            "id": "provider",
+            "value": "unmounted"
+          }
+        }
+      ]
     },
     {
-      "say": "The provider stops the session manager (the client) it started: the client takes its storage listener off. From here, nothing is listening.",
+      "say": "The React provider stops the session manager. The storage listener is not listening.",
       "pin": {
         "step": "dispose"
       },
@@ -124,23 +157,45 @@
       ]
     },
     {
-      "say": "React mounts the React provider again. Still nothing is listening: a change made in another tab now would be missed, and memory would drift from storage. This gap is where the drift bugs live.",
+      "say": "React mounts the React provider again. The storage listener is still not listening.",
       "pin": {
         "step": "provider.mount"
       },
       "look": {
-        "part": "module:browser/sessionManager",
+        "part": "module:react/client",
         "open": true
       },
       "holdings": [
         {
+          "part": "module:react/client",
+          "id": "provider"
+        },
+        {
           "part": "module:browser/sessionManager",
           "id": "listener"
+        }
+      ],
+      "checks": [
+        {
+          "say": "The React provider is mounted.",
+          "held": {
+            "part": "module:react/client",
+            "id": "provider",
+            "value": "mounted"
+          }
+        },
+        {
+          "say": "The storage listener is not listening.",
+          "held": {
+            "part": "module:browser/sessionManager",
+            "id": "listener",
+            "value": "not listening"
+          }
         }
       ]
     },
     {
-      "say": "The React provider starts the same session manager (the client) again. This time it only attaches its storage listener again: it does not start over, and it reads nothing from storage.",
+      "say": "The React provider starts the same session manager again. The storage listener is listening again; nothing is read from storage.",
       "pin": {
         "step": "crossTab.listen"
       },
@@ -152,10 +207,6 @@
         {
           "part": "module:browser/sessionManager",
           "id": "listener"
-        },
-        {
-          "part": "module:browser/sessionManager",
-          "id": "session"
         }
       ],
       "checks": [
@@ -182,7 +233,7 @@
       ]
     },
     {
-      "say": "Only now does the first start finish: memory takes what it read and stops loading. It is signed out, in step with the stored access token. The list shows this line under the first start, where it belongs, though it came last.",
+      "say": "Only now does the first start finish: the session in memory goes from loading to signed out. It is in step with the stored access token, which is empty.",
       "pin": {
         "step": "state",
         "detail": {
