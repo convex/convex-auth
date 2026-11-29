@@ -151,10 +151,15 @@ export function Inside() {
   // For scripted checks: which part is open.
   (globalThis as { explorerInside?: unknown }).explorerInside = () => open;
 
+  const lastOn = useRef<string | null>(null);
   useFrame(({ clock }) => {
-    if (clock.elapsedTime - last.current < 0.15) return;
-    last.current = clock.elapsedTime;
     const s = usePlayback.getState();
+    // A part opened on purpose is chosen in the frame it is asked for: the
+    // disc is drawn from the first painted frame of the move.
+    const asked = s.openedOn !== lastOn.current;
+    lastOn.current = s.openedOn;
+    if (!asked && clock.elapsedTime - last.current < 0.15) return;
+    last.current = clock.elapsedTime;
     const sel = s.selected?.type === "part" ? s.selected.id : null;
     const candidates = ids.map((id) => ({
       id,
