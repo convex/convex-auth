@@ -245,8 +245,10 @@ export function discWordRects(
     if (p.z > 1) continue;
     const x = ((p.x + 1) / 2) * width;
     const y = ((1 - p.y) / 2) * height;
-    // Px per metre at the name, as it is drawn there.
-    const k = (OFF_AXIS * keptScale(d, GROW) * height) / (2 * d * tan);
+    // Px per metre at the name, as it is drawn there: a box is laid out
+    // at the most a name grows (`nameWidth`), and drawn at its growth here.
+    const k =
+      (OFF_AXIS * (keptScale(d, GROW) / NAME_GROW) * height) / (2 * d * tan);
     out.push({
       left: x - b.halfWidth * k,
       right: x + b.halfWidth * k,

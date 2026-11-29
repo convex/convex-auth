@@ -34,7 +34,14 @@ import {
 /** Each tag at the rim as last placed, for scripts: its words, box and what it keeps clear of. */
 const placed = new Map<
   HTMLDivElement,
-  { text: string; at: Px; half: Px; keep: Rect[] }
+  {
+    text: string;
+    at: Px | null;
+    half: Px;
+    keep: Rect[];
+    rim: Px | null;
+    room: Rect;
+  }
 >();
 (window as unknown as { explorerRimTags: () => unknown[] }).explorerRimTags =
   () => [...placed.values()];
@@ -99,11 +106,16 @@ export function useRimTag(className = "tag rim-line") {
           bottom: r.bottom - box.top,
         });
     }
-    const at = rimTagAt(px(rim), px(discCentre(open)), rect, half, keep);
-    if (!at) return hide();
+    const point = px(rim);
+    const at = rimTagAt(point, px(discCentre(open)), rect, half, keep);
+    if (!at) {
+      hide();
+      placed.set(div, { text, at, half, keep, rim: point, room: rect });
+      return;
+    }
     div.style.transform = `translate(${Math.round(box.left + at[0])}px, ${Math.round(box.top + at[1])}px) translate(-50%, -50%)`;
     div.style.visibility = "";
-    placed.set(div, { text, at, half, keep });
+    placed.set(div, { text, at, half, keep, rim: point, room: rect });
   };
   return { place, hide };
 }
