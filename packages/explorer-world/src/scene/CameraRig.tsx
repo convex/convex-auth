@@ -21,6 +21,7 @@ import {
   bindCamera,
   cancelChangeFrame,
   STORY_HEADING,
+  storyOpening,
   useStoryFocus,
 } from "./storyFocus.ts";
 
@@ -147,9 +148,9 @@ function openNames(id: string, centre: Vector3): FitName[] {
   if (!lay) return [];
   return nameBoxes(lay, titleOf(id)).map((b) => ({
     // A name stands on its middle: from half its height down, up.
-    at: centre.clone().add(new Vector3(b.x, b.y, b.z)),
+    at: centre.clone().add(new Vector3(b.x, b.y - b.height / 2, b.z)),
     halfWidth: b.halfWidth,
-    rise: b.height / 2,
+    rise: b.height,
   }));
 }
 
@@ -544,6 +545,15 @@ export function CameraRig() {
     if (flight.target.type === "open") {
       const { id, fixed } = flight.target;
       const centre = discCentre(id);
+      // A story's stop: one quick move, straight to the part's view.
+      const story = fixed ? storyOpening(id) : null;
+      if (story) {
+        if (usePlayback.getState().openedOn === id)
+          usePlayback.setState({
+            openedReach: story.position.distanceTo(centre),
+          });
+        return;
+      }
       const from = new Vector3();
       c.getPosition(from);
       // A story looks from the same side every time, so the inside's

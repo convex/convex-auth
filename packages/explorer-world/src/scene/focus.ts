@@ -23,6 +23,13 @@ const EASE = 0.35;
 /** How bright what recedes is drawn, at full focus. */
 export const RECEDED = 0.28;
 
+/**
+ * A story's camera is moving from one view to the next: the map says
+ * nothing meanwhile (no names but the open discs' own, no selection mark),
+ * so the eye follows the discs (`storyFocus.ts`).
+ */
+export const storyMove = { on: false };
+
 export const focus = {
   /** The part focused on, while focus is coming, held or going. */
   id: null as string | null,
