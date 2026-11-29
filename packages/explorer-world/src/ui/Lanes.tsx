@@ -25,6 +25,26 @@ function leftEdge(): number {
 
 let listSeq = 0;
 
+/** How many tints a row's values cycle through. */
+const TINTS = 4;
+
+/**
+ * A tint for each distinct value of a row, in the order the values first
+ * appear: the same value always the same tint, so a change shows without
+ * reading. A tint means nothing more.
+ */
+function tintsOf(runs: LaneRun[]): Map<string, number> {
+  const tints = new Map<string, number>();
+  for (const r of runs)
+    if (r.value !== null && !r.open && !tints.has(r.value))
+      tints.set(r.value, tints.size % TINTS);
+  return tints;
+}
+
+/** The first sentence of a stop's words. */
+const firstSentence = (say: string) =>
+  /^.*?[.!?](?=\s|$)/.exec(say)?.[0] ?? say;
+
 export function Lanes() {
   const { story, skip } = useStory();
   usePlayback((s) => s.version);
@@ -90,7 +110,7 @@ export function Lanes() {
         className="grid"
         style={{
           gridTemplateColumns: `minmax(9em, max-content) repeat(${n}, minmax(0, 1fr))`,
-          gridTemplateRows: `auto repeat(${lanes.lanes.length}, 22px)`,
+          gridTemplateRows: `auto repeat(${lanes.lanes.length}, 2em)`,
         }}
       >
         {/* The column at the playhead, under everything. */}
@@ -111,7 +131,7 @@ export function Lanes() {
               e.currentTarget.blur();
               goToStop(s.index);
             }}
-            title={`Stop ${s.n}`}
+            title={`Stop ${s.n}: ${firstSentence(story.stops[s.index].say)}`}
           >
             {s.n}
           </button>
@@ -135,12 +155,17 @@ export function Lanes() {
             />
           )),
         )}
-        {lanes.lanes.flatMap((lane, r) =>
-          lane.runs.map((run, k) => (
+        {lanes.lanes.flatMap((lane, r) => {
+          const tints = tintsOf(lane.runs);
+          return lane.runs.map((run, k) => (
             <div
               key={`run-${r}-${k}`}
-              className={`run${run.value === null ? " unknown" : ""}${
-                run.open ? " open" : ""
+              className={`run${
+                run.value === null
+                  ? " unknown"
+                  : run.open
+                    ? " open"
+                    : ` tint-${tints.get(run.value)}`
               }`}
               style={{ gridColumn: col(run.from, run.to), gridRow: r + 2 }}
               title={runTitle(lane.name, run)}
@@ -152,8 +177,8 @@ export function Lanes() {
                 </span>
               )}
             </div>
-          )),
-        )}
+          ));
+        })}
         {/* A column to hover and click, over the rows. */}
         {lanes.columns.map((c, i) => (
           <button

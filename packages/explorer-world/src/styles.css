@@ -1445,7 +1445,8 @@ button {
   max-height: 34vh;
   overflow: auto;
   padding: 8px 10px 10px;
-  font-size: 11px;
+  /* 11 px at 1440 px wide, 13 px at 2041 px. */
+  font-size: clamp(11px, calc(6.2px + 0.333vw), 13px);
   z-index: 3;
 }
 .lanes .grid {
@@ -1478,8 +1479,12 @@ button {
   color: var(--text);
 }
 .lanes .stop.here {
-  color: var(--accent);
+  font-size: 1.25em;
+  line-height: 1.1;
+  color: var(--bg);
+  background: var(--accent);
   border-bottom-color: var(--accent);
+  border-radius: 4px 4px 0 0;
 }
 .lanes .name {
   align-self: center;
@@ -1506,6 +1511,22 @@ button {
 }
 .lanes .run .note {
   color: var(--dim);
+}
+.lanes .run.tint-0 {
+  background: rgba(130, 160, 255, 0.2);
+  border-left-color: #9fb6ff;
+}
+.lanes .run.tint-1 {
+  background: rgba(70, 210, 190, 0.18);
+  border-left-color: #5fe0c8;
+}
+.lanes .run.tint-2 {
+  background: rgba(190, 130, 255, 0.2);
+  border-left-color: #c79bff;
+}
+.lanes .run.tint-3 {
+  background: rgba(140, 200, 110, 0.18);
+  border-left-color: #a6dc8a;
 }
 .lanes .run.unknown {
   background: repeating-linear-gradient(
