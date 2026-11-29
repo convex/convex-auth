@@ -24,6 +24,7 @@ import { Rows } from "./Rows.tsx";
 import { SanitizePass } from "./safety.ts";
 import { RunningHalos } from "./Running.tsx";
 import { Operations } from "./Operations.tsx";
+import { RimLine } from "./RimLine.tsx";
 import { Holdings, Travellers } from "./Travellers.tsx";
 
 /** The longest wall time one frame plays (s). */
@@ -111,6 +112,7 @@ export function World() {
       <Layer name="travellers">
         <Travellers />
         <Operations />
+        <RimLine />
         <RunningHalos />
         <Holdings />
         <Alerts />
