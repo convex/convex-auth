@@ -1435,3 +1435,103 @@ button {
   gap: 8px;
   color: var(--text);
 }
+
+/* The story at a glance (ui/Lanes.tsx): along the bottom, right of the
+   left column, above the controls and the time line. */
+.lanes {
+  right: 18px;
+  bottom: 84px;
+  box-sizing: border-box;
+  max-height: 34vh;
+  overflow: auto;
+  padding: 8px 10px 10px;
+  font-size: 11px;
+  z-index: 3;
+}
+.lanes .grid {
+  display: grid;
+  row-gap: 3px;
+  align-items: stretch;
+}
+.lanes .playhead {
+  background: rgba(207, 230, 255, 0.1);
+  border-radius: 4px;
+}
+.lanes .stop {
+  margin: 0 1px 2px;
+  padding: 1px 3px 2px;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  color: var(--dim);
+  background: none;
+  border: none;
+  border-bottom: 2px solid var(--line);
+  cursor: pointer;
+}
+.lanes .stop.span {
+  border: 1px solid var(--line);
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+}
+.lanes .stop:hover {
+  color: var(--text);
+}
+.lanes .stop.here {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.lanes .name {
+  align-self: center;
+  padding-right: 8px;
+  white-space: nowrap;
+  color: var(--dim);
+}
+.lanes .run {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 2px 0.5px;
+  padding: 0 2px 0 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--text);
+  background: rgba(160, 180, 255, 0.16);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.lanes .run .text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lanes .run .note {
+  color: var(--dim);
+}
+.lanes .run.unknown {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    rgba(160, 180, 255, 0.09) 4px 8px
+  );
+  border-left-color: transparent;
+}
+.lanes .run.open {
+  background: rgba(255, 176, 32, 0.16);
+  border-left-color: var(--warn);
+}
+.lanes .mark {
+  border: 1px solid var(--error);
+  background: rgba(255, 59, 92, 0.14);
+  border-radius: 5px;
+}
+.lanes .column {
+  z-index: 1;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.lanes .column:hover {
+  background: rgba(255, 255, 255, 0.06);
+}

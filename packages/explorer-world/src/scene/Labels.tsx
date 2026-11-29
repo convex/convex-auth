@@ -262,7 +262,7 @@ function laidWidth(group: Group): number | undefined {
  * drawn.
  */
 const PANELS =
-  ".playlist, .playlist-tab, .story, .card, .controls, .timeline, .camera.panel, .legend";
+  ".playlist, .playlist-tab, .story, .card, .controls, .timeline, .camera.panel, .legend, .lanes";
 
 /** The panels' boxes on the canvas (px), with a margin. */
 function panelBoxes(canvas: HTMLCanvasElement): Box[] {

@@ -13,6 +13,7 @@ import { Problems, SceneBoundary } from "./ui/Problems.tsx";
 import { LiveLine, Timeline } from "./ui/Timeline.tsx";
 import { PlayList } from "./ui/PlayList.tsx";
 import { Story } from "./ui/Story.tsx";
+import { Lanes } from "./ui/Lanes.tsx";
 
 const params = new URLSearchParams(location.search);
 /**
@@ -60,6 +61,7 @@ export function App() {
       {replay && <Caption />}
       {!replay && <PlayList />}
       {!replay && <Story />}
+      {!replay && <Lanes />}
       <CameraHud full={replay} />
       <Legend />
       <Card />

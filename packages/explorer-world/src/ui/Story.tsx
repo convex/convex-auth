@@ -107,7 +107,7 @@ let listSeq = 0;
  * - elsewhere, without `camera`: the stage is left as it is, and the
  *   caption says the stop is elsewhere and offers "Go there".
  */
-function show(b: BoundStop, camera: boolean) {
+export function show(b: BoundStop, camera: boolean) {
   const t = stopTime(b);
   if (t === null || !b.line) return;
   const s = usePlayback.getState();
@@ -143,7 +143,7 @@ let holdAt: number | null = null;
 const MARK: Record<Holds, string> = { holds: "✓", missing: "!", waiting: "…" };
 
 /** A holding's words at a moment (`model/holdings.ts`). */
-const heldText = (part: string, id: string, t: number) =>
+export const heldText = (part: string, id: string, t: number) =>
   heldAt(part, id, t)?.text ?? null;
 
 /**

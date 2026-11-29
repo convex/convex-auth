@@ -1,5 +1,25 @@
 {
   "holders": {
+    "module:react/client": [
+      {
+        "id": "provider",
+        "name": "the React provider",
+        "kind": "state",
+        "lives": "document",
+        "sets": [
+          {
+            "step": "provider.mount",
+            "reporter": "module:react/client",
+            "value": "mounted"
+          },
+          {
+            "step": "provider.unmount",
+            "reporter": "module:react/client",
+            "value": "unmounted"
+          }
+        ]
+      }
+    ],
     "module:browser/sessionManager": [
       {
         "id": "session",

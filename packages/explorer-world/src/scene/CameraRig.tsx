@@ -161,7 +161,9 @@ function openRect(box: DOMRect): Rect {
     columnEdge(box),
     story ? story.getBoundingClientRect().right - box.left + 12 : 0,
   );
-  const controls = document.querySelector(".controls")?.getBoundingClientRect();
+  const controls = (
+    document.querySelector(".lanes") ?? document.querySelector(".controls")
+  )?.getBoundingClientRect();
   return {
     left: Math.max(12, column),
     top: 12,
