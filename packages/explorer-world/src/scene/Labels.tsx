@@ -25,7 +25,7 @@ import { FOOTPRINT } from "../layout/islands.ts";
 import type { IslandPlacement } from "../layout/types.ts";
 import { currentState, usePlayback, world } from "../store.ts";
 import { CHAR_EM, nameBox, overlapsAny, type Box } from "./declutter.ts";
-import { islandShade, partShade, shaded } from "./focus.ts";
+import { islandShade, partShade, shaded, storyMove } from "./focus.ts";
 import { highlightOf } from "./highlight.ts";
 import { actingModules, haloRadius } from "./Browser.tsx";
 import { KeepSize, keptScale, Label, NEAR, type Grow } from "./Label.tsx";
@@ -293,16 +293,28 @@ function Declutter() {
   (globalThis as { explorerLabels?: unknown }).explorerLabels = () =>
     [...registry].filter(([, e]) => e.group.visible).map(([k]) => k);
   const last = useRef(0);
+  const quiet = useRef(false);
   useFrame(({ clock }) => {
-    if (clock.elapsedTime - last.current < 0.15) return;
+    if (
+      clock.elapsedTime - last.current < 0.15 &&
+      quiet.current === storyMove.on
+    )
+      return;
     last.current = clock.elapsedTime;
+    quiet.current = storyMove.on;
     const fovScale =
       1 / Math.tan((((camera as PerspectiveCamera).fov ?? 42) * Math.PI) / 360);
     const shown: Box[] = [];
     const panels = panelBoxes(gl.domElement);
-    const entries = [...registry.values()].sort(
-      (a, b) => b.priority - a.priority,
-    );
+    // While a story's camera moves, only the open discs' names show.
+    const entries = [...registry]
+      .filter(([key, e]) => {
+        const shows = !storyMove.on || key.startsWith("inside:");
+        if (!shows) e.group.visible = false;
+        return shows;
+      })
+      .map(([, e]) => e)
+      .sort((a, b) => b.priority - a.priority);
     rim.length = 0;
     if (openDisc.on)
       for (let i = 0; i < 24; i++) {

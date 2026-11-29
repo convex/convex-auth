@@ -4,12 +4,13 @@
  * the mark of a part acting now (`Halo` in `Browser.tsx`), a ring in the
  * part's own colour that faces the camera and ripples with each step.
  * While the part is open, its disc says what it is: the outline gives way.
+ * While a story's camera moves, it is not drawn.
  */
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import type { Mesh, MeshBasicMaterial } from "three";
 import { usePlayback } from "../store.ts";
-import { focus } from "./focus.ts";
+import { focus, storyMove } from "./focus.ts";
 import { placementOf } from "./look.ts";
 
 export function SelectedMark() {
@@ -24,7 +25,8 @@ export function SelectedMark() {
     const k =
       focus.id === id && usePlayback.getState().open === id ? focus.k : 0;
     (m.material as MeshBasicMaterial).opacity = 0.8 * (1 - k);
-    m.visible = k < 0.99;
+    // Nor while a story's camera moves: the eye follows the discs.
+    m.visible = k < 0.99 && !storyMove.on;
   });
   if (!p || p.shape === "island") return null;
   const r = p.radius * 1.35 + 0.25;
