@@ -24,7 +24,7 @@ export function Backdrop() {
       <directionalLight
         position={[50, 20, -60]}
         intensity={0.5}
-        color="#7a5cff"
+        color="#b0a4ff"
       />
       <Layer name="stars">
         <Stars
@@ -50,7 +50,8 @@ export function Backdrop() {
           <SafeSparkles />
         </Sparkles>
       </Layer>
-      {/* Local light shapes for reflections on metal; nothing is fetched. */}
+      {/* Local light shapes for reflections on metal; nothing is fetched.
+          Warm, as the backend's platform is, so it shows no cool patches. */}
       <Environment resolution={128} frames={1}>
         <Lightformer
           form="rect"
@@ -63,14 +64,14 @@ export function Backdrop() {
         <Lightformer
           form="ring"
           intensity={4}
-          color="#3fe0d0"
+          color="#ffb070"
           position={[30, 6, -20]}
           scale={8}
         />
         <Lightformer
           form="rect"
           intensity={2}
-          color="#b48cff"
+          color="#ff9a6a"
           position={[-40, 8, 20]}
           rotation={[0, Math.PI / 2, 0]}
           scale={[30, 8, 1]}
