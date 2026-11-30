@@ -26,5 +26,6 @@ export {
 } from "./sessionManager.ts";
 export {
   createAuthClient,
+  type ConvexAuthClient,
   type CreateAuthClientOptions,
 } from "./createAuthClient.ts";
