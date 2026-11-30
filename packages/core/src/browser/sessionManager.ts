@@ -301,7 +301,9 @@ export class AuthClient {
    */
   subscribe = (listener: Listener): (() => void) => {
     this.#listeners.add(listener);
-    void this.#start();
+    this.#start().catch((error) => {
+      console.error("[convex-auth] Loading the session failed:", error);
+    });
     return () => this.#listeners.delete(listener);
   };
 
@@ -403,7 +405,7 @@ export class AuthClient {
    * runs the `onInit` callbacks of the ambient sign-ins, stores the
    * `initialAccessToken` option, and loads the session from storage. Later
    * starts don't load storage again, and they return the first load's
-   * promise.
+   * promise. A start after a failed load tries the load again.
    *
    * The first {@link subscribe} call starts the client too, so most apps
    * never call `init`.
@@ -418,7 +420,11 @@ export class AuthClient {
   /** Attaches the storage listener and returns the first load's promise. */
   #start(): Promise<void> {
     this.#attachStorageListener();
-    this.#firstLoad ??= this.#load();
+    this.#firstLoad ??= this.#load().catch((error: unknown) => {
+      // Forget the failed load, so the next start reads storage again.
+      this.#firstLoad = null;
+      throw error;
+    });
     return this.#firstLoad;
   }
 
@@ -428,7 +434,9 @@ export class AuthClient {
     // happens, so a withSignInPending call inside one marks loading before
     // the session loads. A callback that throws is logged and skipped, so the
     // others still run and the session still loads.
-    for (const { id, callback } of this.#initCallbacks) {
+    // Remove the callbacks as they run, so a retried load doesn't run them
+    // again.
+    for (const { id, callback } of this.#initCallbacks.splice(0)) {
       try {
         callback();
       } catch (error) {

@@ -399,6 +399,33 @@ describe("AuthClient", () => {
     expect(reads()).toBe(1);
   });
 
+  test("a start after a failed load reads storage again", async () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(`${JWT_STORAGE_KEY}_${SUFFIX}`, "access-1");
+    let failNextRead = true;
+    const tokenStorage: TokenStorage = {
+      getItem: (key) => {
+        if (failNextRead) {
+          failNextRead = false;
+          throw new Error("read failed");
+        }
+        return storage.getItem(key);
+      },
+      setItem: (key, value) => storage.setItem(key, value),
+      removeItem: (key) => storage.removeItem(key),
+    };
+    const { client } = makeClient({}, tokenStorage);
+
+    await expect(client.init()).rejects.toThrow("read failed");
+    expect(client.getSnapshot()).toEqual(INITIAL_AUTH_STATE);
+
+    await client.init();
+    expect(client.getSnapshot()).toMatchObject({
+      isLoading: false,
+      token: "access-1",
+    });
+  });
+
   test("starting the client after dispose attaches the storage listener without reading storage", async () => {
     const listeners = new Set<(event: StorageEvent) => void>();
     (globalThis as { window?: unknown }).window = {
@@ -643,6 +670,32 @@ describe("AuthClient ambient sign-ins", () => {
     await client.init();
     client.dispose();
     await client.init();
+    expect(onInit).toHaveBeenCalledTimes(1);
+  });
+
+  test("a start after a failed load does not re-run onInit callbacks", async () => {
+    const onInit = vi.fn();
+    let failNextRead = true;
+    const storage = new InMemoryStorage();
+    const tokenStorage: TokenStorage = {
+      getItem: (key) => {
+        if (failNextRead) {
+          failNextRead = false;
+          throw new Error("read failed");
+        }
+        return storage.getItem(key);
+      },
+      setItem: (key, value) => storage.setItem(key, value),
+      removeItem: (key) => storage.removeItem(key),
+    };
+    const { client } = makeClientWithSignIns(
+      [{ id: "probe", setup: () => ({ onInit }) }],
+      tokenStorage,
+    );
+
+    await expect(client.init()).rejects.toThrow("read failed");
+    await client.init();
+
     expect(onInit).toHaveBeenCalledTimes(1);
   });
 
