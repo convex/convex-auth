@@ -38,6 +38,7 @@ import {
 export {
   createAuthClient,
   type ConvexAuthClient,
+  type CreateAuthClientOptions,
 } from "../browser/createAuthClient.ts";
 export type { AuthClient } from "../browser/sessionManager.ts";
 export type { TokenStorage } from "../browser/storage.ts";
