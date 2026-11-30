@@ -176,7 +176,7 @@ function replaceUrlKeepingState(url: string): void {
 
 /**
  * Returns the configured sign-in API, or `ambientSignIns.signInApi` when there
- * is none. Without either, every call to the returned API throws.
+ * is none. If both are undefined, every call to the returned API throws.
  */
 function signInApiFor(config: AuthClientConfig): AuthSignInApi {
   const configured = config.signInApi ?? config.ambientSignIns?.signInApi;
@@ -224,10 +224,10 @@ export class AuthClient {
   #refreshToken: string | null = null;
   #isLoading = true;
   #pendingSignIns = 0;
-  /** The first session load, or null before the client first starts. */
+  /** The session load, or null before the client starts or after a load fails. */
   #firstLoad: Promise<void> | null = null;
   /**
-   * Counts changes to the tokens in memory, so the first load can tell when a
+   * Counts changes to the tokens in memory, so a load can tell when a
    * change happened during its storage read.
    */
   #tokenVersion = 0;
@@ -296,7 +296,7 @@ export class AuthClient {
    * Subscribers should call {@link getSnapshot} when notified of a change.
    *
    * Subscribing starts the client, the same as {@link init}, so a framework
-   * binding needs no separate call. Subscribe on the client only, for the
+   * binding needs no separate call. Subscribe only in the browser, for the
    * reason {@link init} gives.
    */
   subscribe = (listener: Listener): (() => void) => {
@@ -327,8 +327,8 @@ export class AuthClient {
   readonly isAuthenticatedQuery: IsAuthenticatedFn | undefined;
 
   /**
-   * Runs the sign-in functions of the sign-in methods for both SPA and SSR.
-   * See {@link AuthSignInApi}.
+   * The API for calling the sign-in functions of the sign-in methods. It works
+   * for both SPA and SSR. See {@link AuthSignInApi}.
    */
   readonly signInApi: AuthSignInApi;
 
@@ -410,14 +410,14 @@ export class AuthClient {
    * The first {@link subscribe} call starts the client too, so most apps
    * never call `init`.
    *
-   * Call it on the client only, because it can store a user's token and a
-   * server can share one client across all requests.
+   * Call it only in the browser, because it can store a user's token and a
+   * server can share one auth client across all requests.
    */
   init(): Promise<void> {
     return this.#start();
   }
 
-  /** Attaches the storage listener and returns the first load's promise. */
+  /** Returns the session load's promise, and attaches the storage listener. */
   #start(): Promise<void> {
     this.#attachStorageListener();
     this.#firstLoad ??= this.#load().catch((error: unknown) => {
@@ -469,13 +469,12 @@ export class AuthClient {
   }
 
   /**
-   * Detaches the cross-tab storage listener. Call it when the code that
-   * created the client tears it down.
+   * Detaches the cross-tab storage listener. Only the code that created the
+   * client should call it, when tearing the client down.
    *
    * The session and the store subscribers stay. A later {@link init} or
    * {@link subscribe} call attaches the listener again without reading
-   * storage, so a disposed client can start again, as under React
-   * StrictMode.
+   * storage, so a disposed client can start again.
    */
   dispose(): void {
     const target = domEventTarget();

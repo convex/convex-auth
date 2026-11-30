@@ -1062,7 +1062,7 @@ describe("AuthClient (a token change while init reads storage)", () => {
     expect(client.getAccessToken()).toBe("access-1");
   });
 
-  test("keeps a session set during the read whose storage write finishes after it", async () => {
+  test("keeps a session set during the storage read when storing the session finishes after the read", async () => {
     const readGate = Promise.withResolvers<void>();
     const writeGate = Promise.withResolvers<void>();
     const storage = new InMemoryStorage();

@@ -77,10 +77,9 @@ export type ConvexAuthClient = AuthClient & {
  * const auth = createAuthClient({ convex, api: api.auth });
  * ```
  *
- * The client starts when `ConvexAuthProvider` first subscribes to it, and it
- * keeps running when the provider unmounts. It loads the session from storage
- * once, then follows changes from other tabs until its `dispose` method is
- * called.
+ * The client starts on its first `subscribe` or `init` call. It loads the
+ * session from storage once, then follows changes from other tabs until its
+ * `dispose` method is called.
  */
 export function createAuthClient(
   options: CreateAuthClientOptions,

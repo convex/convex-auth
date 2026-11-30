@@ -170,7 +170,7 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     expect(dispose).toHaveBeenCalledOnce();
   });
 
-  test("the auth client it created follows other tabs under StrictMode", async () => {
+  test("an auth client the provider created follows other tabs under StrictMode", async () => {
     const storage = new InMemoryStorage();
     const tokens: Array<string | null> = [];
     const clients: AuthClient[] = [];

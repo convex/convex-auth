@@ -128,10 +128,10 @@ type ConvexAuthProviderProps = (AuthClientProps | ConvexClientProps) & {
  * }
  * ```
  *
- * The provider starts the auth client of the `auth` prop and leaves it
- * running when it unmounts, so a remounted provider shows the session at
- * once. With the `client` and `api` props, the provider creates the auth
- * client and disposes it when the provider unmounts.
+ * The provider starts the auth client from the `auth` prop. The auth client
+ * keeps running when the provider unmounts, so a remounted provider shows the
+ * session at once. With the `client` and `api` props, the provider creates
+ * its own auth client and disposes it when the provider unmounts.
  */
 export function ConvexAuthProvider(props: ConvexAuthProviderProps) {
   if (props.auth !== undefined && props.client !== undefined) {
