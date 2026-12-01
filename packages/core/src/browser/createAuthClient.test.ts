@@ -1,3 +1,4 @@
+import { ConvexClient } from "convex/browser";
 import { ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -111,6 +112,33 @@ describe("createAuthClient", () => {
 
     expect(mutation).toHaveBeenCalledWith(signInMutation, { code: "1" });
     expect(action).toHaveBeenCalledWith(signInAction, { code: "2" });
+  });
+
+  test("with a ConvexClient, a refresh goes to the deployment of the url option", async () => {
+    const storage = new InMemoryStorage();
+    // The storage namespace defaults to the url option.
+    storage.setItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`, "refresh-1");
+    const fetchMock = stubDeployment({ kind: "noSession" });
+    const convex = new ConvexClient(URL, { disabled: true });
+    const auth = createAuthClient({ convex, url: URL, api: API, storage });
+    await auth.init();
+
+    await auth.fetchAccessToken({ forceRefreshToken: true });
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(`${URL}/api/mutation`);
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      path: "auth:refreshSession",
+      args: [{ refreshToken: "refresh-1" }],
+    });
+  });
+
+  test("throws for a ConvexClient without the url option", () => {
+    const convex = new ConvexClient(URL, { disabled: true });
+    expect(() =>
+      // @ts-expect-error The url option is required with a ConvexClient.
+      createAuthClient({ convex, api: API }),
+    ).toThrow("createAuthClient needs the url option with a ConvexClient");
   });
 
   test("registers the oauth ambient sign-in", () => {

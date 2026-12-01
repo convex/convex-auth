@@ -1,6 +1,8 @@
+import { ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type {
+  IsAuthenticatedFn,
   RefreshResult,
   SlimTokenBundle,
   TokenBundle,
@@ -22,6 +24,7 @@ import {
   REFRESH_TOKEN_STORAGE_KEY,
   type TokenStorage,
 } from "./storage.ts";
+import { accessToken, testConvexClient } from "./testConvexClient.fixture.ts";
 
 const NAMESPACE = "https://happy-animal-123.convex.cloud";
 // Matches NamespacedStorage's `replace(/[^a-zA-Z0-9]/g, "")`.
@@ -1126,5 +1129,202 @@ describe("AuthClient (a token change while init reads storage)", () => {
       isAuthenticated: false,
       token: null,
     });
+  });
+});
+
+describe("AuthClient with a ConvexClient", () => {
+  const IS_AUTHENTICATED = makeFunctionReference<"query">(
+    "auth:isAuthenticated",
+  ) as IsAuthenticatedFn;
+  const convexClients: Array<{ close: () => Promise<void> }> = [];
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await Promise.all(convexClients.splice(0).map((c) => c.close()));
+  });
+
+  /** Returns a full session for a given session id. */
+  function session(sessionId: string, version = 1): TokenBundle {
+    return {
+      accessToken: accessToken(sessionId, version),
+      refreshToken: `refresh-${sessionId}-${version}`,
+      refreshTokenExpiresAt: 0,
+      userId: "user-1",
+    };
+  }
+
+  function makeClientWithConvex(
+    authApi: Partial<SpaAuthApi> = {},
+    storage: TokenStorage = new InMemoryStorage(),
+  ) {
+    const test = testConvexClient(NAMESPACE);
+    convexClients.push(test.convex);
+    const client = new AuthClient({
+      mode: "spa",
+      convex: test.convex,
+      isAuthenticatedQuery: IS_AUTHENTICATED,
+      authApi: {
+        refreshSession: async () => ({ kind: "noSession" }),
+        signOut: async () => {},
+        ...authApi,
+      },
+      storage,
+      storageNamespace: NAMESPACE,
+    });
+    return { client, ...test };
+  }
+
+  test("sets the Convex client's auth when a stored session loads", async () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(`${JWT_STORAGE_KEY}_${SUFFIX}`, accessToken("session-1"));
+    storage.setItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`, "refresh-1");
+    const { client, convex } = makeClientWithConvex({}, storage);
+    const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
+
+    await client.init();
+
+    expect(setAuth).toHaveBeenCalledOnce();
+    expect(setAuth.mock.calls[0]![0]).toBe(client.fetchAccessToken);
+  });
+
+  test("leaves the Convex client's auth unset when there is no stored session", async () => {
+    const { client, convex } = makeClientWithConvex();
+    const setAuth = vi.spyOn(convex, "setAuth");
+    const clearAuth = vi.spyOn(convex.client, "clearAuth");
+
+    await client.init();
+
+    expect(setAuth).not.toHaveBeenCalled();
+    expect(clearAuth).not.toHaveBeenCalled();
+  });
+
+  test("sends the access token to the server on sign-in and clears it on sign-out", async () => {
+    const { client, authMessages } = makeClientWithConvex();
+    await client.init();
+
+    await client.setSession(session("session-1"));
+    await vi.waitFor(() =>
+      expect(authMessages()).toEqual([`User:${accessToken("session-1")}`]),
+    );
+
+    await client.signOut();
+    expect(authMessages()).toEqual([
+      `User:${accessToken("session-1")}`,
+      "None",
+    ]);
+  });
+
+  test("keeps the Convex client's auth when a refresh rotates the session", async () => {
+    const { client, convex } = makeClientWithConvex({
+      refreshSession: async () => ({
+        kind: "rotated",
+        tokens: session("session-1", 2),
+      }),
+    });
+    const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
+    await client.init();
+    await client.setSession(session("session-1"));
+
+    await client.fetchAccessToken({ forceRefreshToken: true });
+
+    expect(client.getAccessToken()).toBe(accessToken("session-1", 2));
+    expect(setAuth).toHaveBeenCalledOnce();
+  });
+
+  test("sets the Convex client's auth again for another session", async () => {
+    const { client, convex } = makeClientWithConvex();
+    const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
+    const clearAuth = vi.spyOn(convex.client, "clearAuth");
+    await client.init();
+
+    await client.setSession(session("session-1"));
+    await client.setSession(session("session-2"));
+
+    expect(setAuth).toHaveBeenCalledTimes(2);
+    expect(clearAuth).not.toHaveBeenCalled();
+  });
+
+  test("signs out when the isAuthenticated query reports a revoked session", async () => {
+    const signOut = vi.fn(async () => {});
+    const { client, convex } = makeClientWithConvex({ signOut });
+    const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
+    const unsubscribe = vi.fn();
+    const onUpdate = vi
+      .spyOn(convex, "onUpdate")
+      .mockReturnValue(unsubscribe as never);
+    await client.init();
+    await client.setSession(session("session-1"));
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    // The server accepted the access token.
+    setAuth.mock.calls[0]![1]!(true);
+    expect(onUpdate).toHaveBeenCalledWith(
+      IS_AUTHENTICATED,
+      {},
+      expect.any(Function),
+      expect.any(Function),
+    );
+    onUpdate.mock.calls[0]![2](false);
+
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().isAuthenticated).toBe(false),
+    );
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  test("stops watching the session when the server rejects the access token", async () => {
+    const { client, convex } = makeClientWithConvex();
+    const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
+    const unsubscribe = vi.fn();
+    vi.spyOn(convex, "onUpdate").mockReturnValue(unsubscribe as never);
+    await client.init();
+    await client.setSession(session("session-1"));
+    const onChange = setAuth.mock.calls[0]![1]!;
+
+    onChange(true);
+    onChange(false);
+
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  test("ignores the server's report about an earlier session", async () => {
+    const { client, convex } = makeClientWithConvex();
+    const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
+    const onUpdate = vi.spyOn(convex, "onUpdate");
+    await client.init();
+    await client.setSession(session("session-1"));
+    await client.setSession(session("session-2"));
+
+    setAuth.mock.calls[0]![1]!(true);
+
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  test("leaves the auth of a ConvexReactClient to the React providers", async () => {
+    const convex = new ConvexReactClient(NAMESPACE);
+    convexClients.push(convex);
+    const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
+    const clearAuth = vi
+      .spyOn(convex, "clearAuth")
+      .mockImplementation(() => {});
+    const client = new AuthClient({
+      mode: "spa",
+      convex,
+      isAuthenticatedQuery: IS_AUTHENTICATED,
+      authApi: {
+        refreshSession: async () => ({ kind: "noSession" }),
+        signOut: async () => {},
+      },
+      storage: new InMemoryStorage(),
+      storageNamespace: NAMESPACE,
+    });
+    await client.init();
+
+    await client.setSession(session("session-1"));
+    await client.signOut();
+
+    expect(setAuth).not.toHaveBeenCalled();
+    expect(clearAuth).not.toHaveBeenCalled();
   });
 });
