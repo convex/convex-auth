@@ -114,9 +114,10 @@ describe("createAuthClient", () => {
     expect(action).toHaveBeenCalledWith(signInAction, { code: "2" });
   });
 
-  test("with a ConvexClient, a refresh goes to the deployment of the url option", async () => {
+  test("sends a refresh to the deployment of the url option for a ConvexClient", async () => {
     const storage = new InMemoryStorage();
-    // The storage namespace defaults to the url option.
+    // The storage namespace defaults to the url option, so the auth client
+    // reads this key.
     storage.setItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`, "refresh-1");
     const fetchMock = stubDeployment({ kind: "noSession" });
     const convex = new ConvexClient(URL, { disabled: true });

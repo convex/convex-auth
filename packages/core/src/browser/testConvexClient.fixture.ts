@@ -22,11 +22,10 @@ class FakeWebSocket {
 }
 
 /**
- * Returns a `ConvexClient` for a given deployment URL that connects over a
- * fake socket, so it never reaches the network.
- *
- * `authMessages` returns the `Authenticate` messages the client sent, as
- * `User:<token>` or `None`.
+ * Returns a `ConvexClient` for a given deployment URL, and an `authMessages`
+ * function. The Convex client connects over a fake socket, so it never
+ * reaches the network. `authMessages` returns the `Authenticate` messages
+ * that the Convex client sent, as `User:<token>` or `None`.
  */
 export function testConvexClient(url: string) {
   const sockets: FakeWebSocket[] = [];

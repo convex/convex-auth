@@ -24,7 +24,7 @@ export type CreateAuthClientOptions<
    * to call sign-in functions.
    *
    * If it is a `ConvexClient`, the auth client also sets the Convex client's
-   * auth each time the session changes.
+   * auth when the user signs in, signs out, or switches to another session.
    */
   convex: C;
   /**

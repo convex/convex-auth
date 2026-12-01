@@ -55,10 +55,11 @@ interface AuthClientConfigBase<C extends SupportedConvexClient> {
    * The app's Convex client.
    *
    * If it is a `ConvexClient`, the auth client sets the Convex client's auth
-   * each time the session changes. While the server accepts the access token,
-   * the auth client also watches the `isAuthenticatedQuery` option's query
-   * and signs out when the query returns false. If it is a
-   * `ConvexReactClient`, the React providers do both.
+   * when the user signs in, signs out, or switches to another session. While
+   * the server accepts the access token, the auth client also subscribes to
+   * the query that the `isAuthenticatedQuery` option references, and signs
+   * out when the query returns false. If it is a `ConvexReactClient`, the
+   * React providers do both.
    */
   convex?: C;
   /**
@@ -205,9 +206,9 @@ function signInApiFor(config: AuthClientConfig): AuthSignInApi {
 }
 
 /**
- * Returns the session id of a given access token, which is the token's `sub`
- * claim. Returns `""` when the token has no `sub` claim that can be read, so
- * all such tokens count as one session.
+ * Returns the session id of a given access token. The token's `sub` claim
+ * holds the session id. Returns `""` when the token has no readable `sub`
+ * claim, so all such tokens count as one session.
  */
 function sessionIdOf(accessToken: string): string {
   try {
@@ -782,8 +783,8 @@ export class AuthClient<
     const version = ++this.#convexAuthVersion;
     this.#stopSessionWatch();
     if (sessionId === null) {
-      // `ConvexClient` has no `clearAuth` method, so this calls the method of
-      // its underlying client. Setting a token fetcher that returns null
+      // `ConvexClient` has no `clearAuth` method, so this calls the
+      // `clearAuth` method of its underlying client. Setting a token fetcher that returns null
       // instead would leave the auth on the server, because `setAuth` pauses
       // the socket and a paused socket drops the message that clears the
       // auth.

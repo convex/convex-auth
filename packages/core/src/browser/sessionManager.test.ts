@@ -1231,7 +1231,7 @@ describe("AuthClient with a ConvexClient", () => {
     expect(setAuth).toHaveBeenCalledOnce();
   });
 
-  test("sets the Convex client's auth again for another session", async () => {
+  test("sets the Convex client's auth again on a switch to another session", async () => {
     const { client, convex } = makeClientWithConvex();
     const setAuth = vi.spyOn(convex, "setAuth").mockImplementation(() => {});
     const clearAuth = vi.spyOn(convex.client, "clearAuth");
