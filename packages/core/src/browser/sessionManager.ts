@@ -1,3 +1,4 @@
+import type { ConvexClient } from "convex/browser";
 import type { ConvexReactClient } from "convex/react";
 import type {
   IsAuthenticatedFn,
@@ -45,10 +46,22 @@ export interface SsrAuthApi {
   signOut: () => Promise<void>;
 }
 
+/** A Convex client that an auth client accepts. */
+export type SupportedConvexClient = ConvexReactClient | ConvexClient;
+
 /** Config common to both session models. */
-interface AuthClientConfigBase {
-  /** The app's Convex client. */
-  convex?: ConvexReactClient;
+interface AuthClientConfigBase<C extends SupportedConvexClient> {
+  /**
+   * The app's Convex client.
+   *
+   * If it is a `ConvexClient`, the auth client sets the Convex client's auth
+   * when the user signs in, signs out, or switches to another session. While
+   * the server accepts the access token, the auth client also subscribes to
+   * the query that the `isAuthenticatedQuery` option references, and signs
+   * out when the query returns false. If it is a `ConvexReactClient`, the
+   * React providers do both.
+   */
+  convex?: C;
   /**
    * A reference to the app's `isAuthenticated` query. Subscribing to the
    * query signs the client out when the server revokes the session.
@@ -96,9 +109,11 @@ interface AuthClientConfigBase {
  *  - `"ssr"`: the refresh token is in an httpOnly cookie; a {@link SsrAuthApi}
  *    is called without one and reads the cookie server-side.
  */
-export type AuthClientConfig =
-  | (AuthClientConfigBase & { mode: "spa"; authApi: SpaAuthApi })
-  | (AuthClientConfigBase & { mode: "ssr"; authApi: SsrAuthApi });
+export type AuthClientConfig<
+  C extends SupportedConvexClient = SupportedConvexClient,
+> =
+  | (AuthClientConfigBase<C> & { mode: "spa"; authApi: SpaAuthApi })
+  | (AuthClientConfigBase<C> & { mode: "ssr"; authApi: SsrAuthApi });
 
 /** Auth state that can be subscribed to via {@link AuthClient.subscribe} */
 export interface AuthState {
@@ -191,6 +206,23 @@ function signInApiFor(config: AuthClientConfig): AuthSignInApi {
 }
 
 /**
+ * Returns the session id of a given access token. The token's `sub` claim
+ * holds the session id. Returns `""` when the token has no readable `sub`
+ * claim, so all such tokens count as one session.
+ */
+function sessionIdOf(accessToken: string): string {
+  try {
+    const payload = accessToken.split(".")[1] ?? "";
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const { sub } = JSON.parse(atob(padded)) as { sub?: unknown };
+    return typeof sub === "string" ? sub : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Framework-agnostic owner of the auth session on the client.
  *
  * It persists the {@link TokenBundle} from a sign-in, hands out the access
@@ -201,7 +233,9 @@ function signInApiFor(config: AuthClientConfig): AuthSignInApi {
  * Methods authenticate and sign-in users and call {@link AuthClient.setSession} with
  * a token bundle.
  */
-export class AuthClient {
+export class AuthClient<
+  C extends SupportedConvexClient = SupportedConvexClient,
+> {
   /** Refresh the session, resolving to one of the {@link RefreshOutcome} arms. */
   readonly #refresh: () => Promise<RefreshOutcome>;
   /** Revoke the session on the server. */
@@ -236,8 +270,33 @@ export class AuthClient {
   readonly #listeners = new Set<Listener>();
   #storageListener: ((event: StorageEvent) => void) | null = null;
 
-  constructor(config: AuthClientConfig) {
+  /**
+   * The `ConvexClient` whose auth this client sets, or null when the `convex`
+   * option is a `ConvexReactClient` or is not set.
+   */
+  readonly #authedConvex: ConvexClient | null;
+  /**
+   * The id of the session that the Convex client last got a token fetcher
+   * for, or null when the Convex client has no auth.
+   */
+  #convexSessionId: string | null = null;
+  /**
+   * Counts the changes to the Convex client's auth, so the auth client can
+   * ignore a callback from an earlier `setAuth` call.
+   */
+  #convexAuthVersion = 0;
+  /**
+   * A function that stops the subscription to the `isAuthenticated` query, or
+   * null when there is no subscription.
+   */
+  #unwatchSession: (() => void) | null = null;
+
+  constructor(config: AuthClientConfig<C>) {
     this.convex = config.convex;
+    const convex: SupportedConvexClient | undefined = config.convex;
+    // A `ConvexReactClient` has no `onUpdate` method.
+    this.#authedConvex =
+      convex !== undefined && "onUpdate" in convex ? convex : null;
     this.isAuthenticatedQuery = config.isAuthenticatedQuery;
     this.signInApi = signInApiFor(config);
     this.#storage = new NamespacedStorage(
@@ -318,7 +377,7 @@ export class AuthClient {
   }
 
   /** The app's Convex client. */
-  readonly convex: ConvexReactClient | undefined;
+  readonly convex: C | undefined;
 
   /**
    * A reference to the app's `isAuthenticated` query. Subscribing to the query
@@ -703,7 +762,66 @@ export class AuthClient {
       isAuthenticated: this.#accessToken !== null,
       token: this.#accessToken,
     };
+    // Update the Convex client's auth before the listeners run, so that
+    // queries subscribed by a listener use the new auth.
+    this.#updateConvexAuth();
     for (const listener of this.#listeners) listener();
+  }
+
+  /**
+   * Updates the auth of the `ConvexClient` when the user signs in, signs out,
+   * or switches to another session. A refresh keeps the session, so it leaves
+   * the auth as it is.
+   */
+  #updateConvexAuth(): void {
+    const convex = this.#authedConvex;
+    if (convex === null) return;
+    const sessionId =
+      this.#accessToken === null ? null : sessionIdOf(this.#accessToken);
+    if (sessionId === this.#convexSessionId) return;
+    this.#convexSessionId = sessionId;
+    const version = ++this.#convexAuthVersion;
+    this.#stopSessionWatch();
+    if (sessionId === null) {
+      // `ConvexClient` has no `clearAuth` method, so this calls the
+      // `clearAuth` method of its underlying client. Setting a token fetcher that returns null
+      // instead would leave the auth on the server, because `setAuth` pauses
+      // the socket and a paused socket drops the message that clears the
+      // auth.
+      if (!convex.disabled) convex.client.clearAuth();
+      return;
+    }
+    this.#log("setting the Convex client's auth for a new session");
+    convex.setAuth(this.fetchAccessToken, (isAuthenticated) => {
+      if (version !== this.#convexAuthVersion) return;
+      if (isAuthenticated) this.#watchSession(convex);
+      else this.#stopSessionWatch();
+    });
+  }
+
+  /**
+   * Subscribes to the `isAuthenticated` query, and signs out when the query
+   * reports that the server revoked the session.
+   */
+  #watchSession(convex: ConvexClient): void {
+    const query = this.isAuthenticatedQuery;
+    if (query === undefined) return;
+    this.#stopSessionWatch();
+    this.#unwatchSession = convex.onUpdate(
+      query,
+      {},
+      (hasLiveSession) => {
+        if (hasLiveSession === false) void this.signOut();
+      },
+      (error) => {
+        console.error("[convex-auth] The isAuthenticated query failed:", error);
+      },
+    );
+  }
+
+  #stopSessionWatch(): void {
+    this.#unwatchSession?.();
+    this.#unwatchSession = null;
   }
 
   #log(message: string): void {

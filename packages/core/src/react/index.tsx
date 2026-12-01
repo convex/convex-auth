@@ -49,8 +49,11 @@ export { useAuthClient } from "./client.tsx";
 
 /** The props of {@link ConvexAuthProvider} when the app passes an auth client. */
 type AuthClientProps = {
-  /** An auth client that {@link createAuthClient} returns. */
-  auth: ConvexAuthClient;
+  /**
+   * An auth client that {@link createAuthClient} returns for a
+   * `ConvexReactClient`.
+   */
+  auth: ConvexAuthClient<ConvexReactClient>;
   client?: never;
   api?: never;
   storage?: never;
