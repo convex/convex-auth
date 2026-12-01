@@ -378,6 +378,13 @@ describe("AuthClient", () => {
       token: null,
     });
   });
+
+  test("the signInApi property throws without a signInApi option", () => {
+    const { client } = makeClient();
+    expect(() => client.signInApi.mutation(SIGN_IN_REF, {})).toThrow(
+      /no signInApi option/,
+    );
+  });
 });
 
 /** The mutation stub behind {@link SIGN_IN_API}. */
@@ -469,6 +476,37 @@ describe("AuthClient ambient sign-ins", () => {
         ),
       ),
     ).toBe("v1");
+  });
+
+  test("the signInApi property defaults to the sign-in API of the ambientSignIns option", () => {
+    const { client } = makeClientWithSignIns([]);
+    expect(client.signInApi).toBe(SIGN_IN_API);
+  });
+
+  test("setups receive the signInApi option over the sign-in API of ambientSignIns", () => {
+    const signInApi = {
+      mutation: vi.fn(),
+      action: vi.fn(),
+    } as unknown as AuthSignInApi;
+    const received: AuthSignInApi[] = [];
+    new AuthClient({
+      mode: "spa",
+      authApi: {
+        refreshSession: async () => ({ kind: "noSession" }),
+        signOut: async () => {},
+      },
+      storage: new InMemoryStorage(),
+      storageNamespace: NAMESPACE,
+      signInApi,
+      ambientSignIns: {
+        signIns: [
+          { id: "a", setup: (ctx) => void received.push(ctx.signInApi) },
+        ],
+        signInApi: SIGN_IN_API,
+        convex: { mutation: vi.fn() },
+      },
+    });
+    expect(received).toEqual([signInApi]);
   });
 
   test("every setup receives the same sign-in api and client", () => {
