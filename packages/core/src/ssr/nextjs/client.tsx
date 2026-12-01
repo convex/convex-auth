@@ -174,8 +174,8 @@ export function ConvexAuthNextjsProvider({
       },
       storage: storage ?? defaultStorage(),
       storageNamespace: convex.url,
-      // The SSR host may have refreshed on our behalf, so this is the freshest
-      // access token; the client adopts it on init.
+      // The SSR host may have refreshed the session, so this is the freshest
+      // access token.
       initialAccessToken: initialToken,
       ambientSignIns: {
         signIns: ambientSignIns ?? [oauth()],

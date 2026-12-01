@@ -92,6 +92,27 @@ function makeSsrClient(
   return { client, storage };
 }
 
+/**
+ * Creates a store that counts how many times the access token was read, so a
+ * test can check how often the client loads the session.
+ */
+function countingStorage(entries: Record<string, string> = {}) {
+  const storage = new InMemoryStorage();
+  for (const [key, value] of Object.entries(entries)) {
+    storage.setItem(key, value);
+  }
+  let jwtReads = 0;
+  const tokenStorage: TokenStorage = {
+    getItem: (key) => {
+      if (key === `${JWT_STORAGE_KEY}_${SUFFIX}`) jwtReads++;
+      return storage.getItem(key);
+    },
+    setItem: (key, value) => storage.setItem(key, value),
+    removeItem: (key) => storage.removeItem(key),
+  };
+  return { tokenStorage, storage, reads: () => jwtReads };
+}
+
 describe("AuthClient", () => {
   afterEach(restoreWindow);
 
@@ -342,41 +363,98 @@ describe("AuthClient", () => {
     expect(client.getSnapshot().isLoading).toBe(false);
   });
 
-  test("re-attaches the storage listener when init runs after dispose", async () => {
+  test("the first subscribe call starts the client and loads the session once", async () => {
+    const { tokenStorage, reads } = countingStorage({
+      [`${JWT_STORAGE_KEY}_${SUFFIX}`]: "access-1",
+      [`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`]: "refresh-1",
+    });
+    const { client } = makeClient({}, tokenStorage);
+    const listener = vi.fn();
+
+    client.subscribe(listener);
+    client.subscribe(() => {});
+    await vi.waitFor(() =>
+      expect(client.getSnapshot()).toEqual({
+        isLoading: false,
+        isAuthenticated: true,
+        token: "access-1",
+      }),
+    );
+
+    expect(listener).toHaveBeenCalled();
+    expect(reads()).toBe(1);
+  });
+
+  test("init and subscribe calls together load the session once", async () => {
+    const { tokenStorage, reads } = countingStorage();
+    const { client } = makeClient({}, tokenStorage);
+
+    client.subscribe(() => {});
+    await Promise.all([client.init(), client.init()]);
+    client.dispose();
+    client.dispose();
+    client.subscribe(() => {});
+    await client.init();
+
+    expect(reads()).toBe(1);
+  });
+
+  test("starting the client after dispose attaches the storage listener without reading storage", async () => {
     const listeners = new Set<(event: StorageEvent) => void>();
-    const storage = new InMemoryStorage();
     (globalThis as { window?: unknown }).window = {
       addEventListener: (_type: string, l: (event: StorageEvent) => void) =>
         listeners.add(l),
       removeEventListener: (_type: string, l: (event: StorageEvent) => void) =>
         listeners.delete(l),
     };
-
-    const { client } = makeClient({}, storage);
-    // init/dispose is a symmetric, repeatable lifecycle: an init() after a
-    // dispose() must restore cross-tab sync. (A consumer that re-mounts the same
-    // client — e.g. React StrictMode — drives exactly this sequence; that path
-    // is covered end-to-end in the React bindings' tests.)
-    await client.init();
-    client.dispose();
+    const { tokenStorage, storage, reads } = countingStorage();
+    const { client } = makeClient({}, tokenStorage);
     await client.init();
     await client.setSession(bundle(1));
-    expect(client.getSnapshot().isAuthenticated).toBe(true);
+
+    client.dispose();
+    expect(listeners.size).toBe(0);
+    // Another tab signed in as someone else while the client was disposed.
+    storage.setItem(`${JWT_STORAGE_KEY}_${SUFFIX}`, "access-2");
+    await client.init();
+
     expect(listeners.size).toBe(1);
+    expect(reads()).toBe(1);
+    expect(client.getSnapshot()).toEqual({
+      isLoading: false,
+      isAuthenticated: true,
+      token: "access-1",
+    });
 
     // Another tab cleared the JWT key.
     listeners.forEach((l) =>
       l({
-        storageArea: storage,
+        storageArea: tokenStorage,
         key: `${JWT_STORAGE_KEY}_${SUFFIX}`,
         newValue: null,
       } as unknown as StorageEvent),
     );
-
     expect(client.getSnapshot()).toMatchObject({
       isAuthenticated: false,
       token: null,
     });
+  });
+
+  test("a subscribe call after dispose attaches the storage listener again", async () => {
+    const listeners = new Set<(event: StorageEvent) => void>();
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (_type: string, l: (event: StorageEvent) => void) =>
+        listeners.add(l),
+      removeEventListener: (_type: string, l: (event: StorageEvent) => void) =>
+        listeners.delete(l),
+    };
+    const { client } = makeClient();
+    await client.init();
+    client.dispose();
+
+    client.subscribe(() => {});
+
+    expect(listeners.size).toBe(1);
   });
 
   test("the signInApi property throws without a signInApi option", () => {
@@ -907,6 +985,59 @@ describe("AuthClient (a token change while init reads storage)", () => {
       isLoading: false,
       isAuthenticated: false,
       token: null,
+    });
+  });
+
+  test("every init call resolves after the session loads", async () => {
+    const { tokenStorage, release } = gatedStorage({
+      [jwtKey]: "access-1",
+      [refreshKey]: "refresh-1",
+    });
+    const { client } = makeClient({}, tokenStorage);
+
+    client.subscribe(() => {});
+    const tokensAfterInit = [client.init(), client.init()].map((init) =>
+      init.then(() => client.getAccessToken()),
+    );
+    release();
+
+    expect(await Promise.all(tokensAfterInit)).toEqual([
+      "access-1",
+      "access-1",
+    ]);
+    await client.init();
+    expect(client.getAccessToken()).toBe("access-1");
+  });
+
+  test("keeps a session set during the storage read when storing the session finishes after the read", async () => {
+    const readGate = Promise.withResolvers<void>();
+    const writeGate = Promise.withResolvers<void>();
+    const storage = new InMemoryStorage();
+    const tokenStorage: TokenStorage = {
+      getItem: async (key) => {
+        const value = storage.getItem(key);
+        if (key === jwtKey) await readGate.promise;
+        return value;
+      },
+      setItem: async (key, value) => {
+        await writeGate.promise;
+        storage.setItem(key, value);
+      },
+      removeItem: (key) => storage.removeItem(key),
+    };
+    const { client } = makeClient({}, tokenStorage);
+
+    const initialized = client.init();
+    const sessionSet = client.setSession(bundle(1));
+    readGate.resolve();
+    await initialized;
+    writeGate.resolve();
+    await sessionSet;
+
+    expect(client.getSnapshot()).toEqual({
+      isLoading: false,
+      isAuthenticated: true,
+      token: "access-1",
     });
   });
 
