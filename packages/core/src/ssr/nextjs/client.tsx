@@ -127,7 +127,7 @@ export function ConvexAuthNextjsProvider({
   isAuthenticatedFunctionName: string;
   children: ReactNode;
 }) {
-  const { authClient, convex, signInApi } = useMemo(() => {
+  const { authClient, convex } = useMemo(() => {
     const convex =
       client ??
       new ConvexReactClient(convexUrl ?? process.env.NEXT_PUBLIC_CONVEX_URL!);
@@ -198,7 +198,7 @@ export function ConvexAuthNextjsProvider({
       },
     });
 
-    return { authClient, convex, signInApi };
+    return { authClient, convex };
     // `client`/`convexUrl` identity is what matters; other props are read once.
   }, [client, convexUrl]);
 
@@ -209,7 +209,7 @@ export function ConvexAuthNextjsProvider({
   );
 
   return (
-    <AuthProvider authClient={authClient} signInApi={signInApi}>
+    <AuthProvider authClient={authClient}>
       <ConvexProviderWithAuth client={convex} useAuth={useAuth}>
         <SessionWatcher isAuthenticated={isAuthenticated} />
         {children}
