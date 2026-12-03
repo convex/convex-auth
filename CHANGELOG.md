@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.99
+
+- Security fix for
+  [GHSA-8294-qrgq-r2pw](https://github.com/convex/convex-auth/security/advisories/GHSA-8294-qrgq-r2pw)
+  (Password brute force bypassing the sign-in rate limit)
+- Security fix for
+  [GHSA-v5f6-vr9p-5pr6](https://github.com/convex/convex-auth/security/advisories/GHSA-v5f6-vr9p-5pr6)
+  (Account takeover with phone sign-in)
+
 ## 0.0.98
 
 - The previous release (0.0.97) was mistakenly published without the TypeScript
