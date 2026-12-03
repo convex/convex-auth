@@ -1,6 +1,11 @@
 import { Infer, v } from "convex/values";
 import { ActionCtx, Doc, MutationCtx } from "../types.js";
 import * as Provider from "../provider.js";
+import {
+  isSignInRateLimited,
+  recordFailedSignIn,
+  resetSignInRateLimit,
+} from "../rateLimit.js";
 import { ConvexCredentialsConfig } from "../../types.js";
 import { upsertUserAndAccount } from "../users.js";
 import { getAuthSessionId } from "../sessions.js";
@@ -14,7 +19,10 @@ export const createAccountFromCredentialsArgs = v.object({
   shouldLinkViaPhone: v.optional(v.boolean()),
 });
 
-type ReturnType = { account: Doc<"authAccounts">; user: Doc<"users"> };
+type ReturnType =
+  | "AccountAlreadyExists"
+  | "TooManyFailedAttempts"
+  | { account: Doc<"authAccounts">; user: Doc<"users"> };
 
 export async function createAccountFromCredentialsImpl(
   ctx: MutationCtx,
@@ -44,15 +52,21 @@ export async function createAccountFromCredentialsImpl(
     )
     .unique();
   if (existingAccount !== null) {
-    if (
-      account.secret !== undefined &&
-      !(await Provider.verify(
-        provider,
-        account.secret,
-        existingAccount.secret ?? "",
-      ))
-    ) {
-      throw new Error(`Account ${account.id} already exists`);
+    if (account.secret !== undefined) {
+      if (await isSignInRateLimited(ctx, existingAccount._id, config)) {
+        return "TooManyFailedAttempts";
+      }
+      if (
+        !(await Provider.verify(
+          provider,
+          account.secret,
+          existingAccount.secret ?? "",
+        ))
+      ) {
+        await recordFailedSignIn(ctx, existingAccount._id, config);
+        return "AccountAlreadyExists";
+      }
+      await resetSignInRateLimit(ctx, existingAccount._id);
     }
     return {
       account: existingAccount,

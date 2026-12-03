@@ -555,7 +555,16 @@ export async function createAccount<
   user: GenericDoc<DataModel, "users">;
 }> {
   const actionCtx = ctx as unknown as ActionCtx;
-  return await callCreateAccountFromCredentials(actionCtx, args);
+  const result = await callCreateAccountFromCredentials(actionCtx, args);
+  if (result === "AccountAlreadyExists") {
+    throw new Error(`Account ${args.account.id} already exists`);
+  }
+  if (result === "TooManyFailedAttempts") {
+    throw new Error(
+      `Sign-up refused for existing account ${args.account.id}: too many failed attempts`,
+    );
+  }
+  return result;
 }
 
 /**
