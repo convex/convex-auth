@@ -159,7 +159,7 @@ async function verifyCodeOnly(
     );
     return null;
   }
-  const { accountId, emailVerified, phoneVerified } = verificationCode;
+  const { accountId } = verificationCode;
   const account = await ctx.db.get(accountId);
   if (account === null) {
     // Unusual: the account was deleted between code issuance and redemption.
@@ -231,6 +231,14 @@ async function verifyCodeOnly(
     );
     return null;
   }
+  const emailVerified =
+    methodProvider.type === "email"
+      ? verificationCode.emailVerified
+      : undefined;
+  const phoneVerified =
+    methodProvider.type === "phone"
+      ? verificationCode.phoneVerified
+      : undefined;
   // Every check passed, so consume the code.
   await ctx.db.delete(verificationCode._id);
   let userId = account.userId;

@@ -1,7 +1,6 @@
 import { GenericId, Infer, v } from "convex/values";
 import { ActionCtx, MutationCtx } from "../types.js";
 import * as Provider from "../provider.js";
-import { EmailConfig, PhoneConfig } from "../../types.js";
 import { getAccountOrThrow, upsertUserAndAccount } from "../users.js";
 import { getAuthSessionId } from "../sessions.js";
 import { LOG_LEVELS, logWithLevel, sha256 } from "../utils.js";
@@ -37,30 +36,37 @@ export async function createVerificationCodeImpl(
     accountId: existingAccountId,
     allowExtraProviders,
   } = args;
+  const provider = getProviderOrThrow(providerId, allowExtraProviders);
+  if (provider.type !== "email" && provider.type !== "phone") {
+    throw new Error(
+      `Provider "${providerId}" does not send verification codes`,
+    );
+  }
+  const identifier = provider.type === "email" ? email : phone;
+  if (identifier === undefined) {
+    throw new Error(
+      `Missing \`${provider.type}\` param for provider "${providerId}"`,
+    );
+  }
   const existingAccount =
     existingAccountId !== undefined
       ? await getAccountOrThrow(ctx, existingAccountId)
       : await ctx.db
           .query("authAccounts")
           .withIndex("providerAndAccountId", (q) =>
-            q
-              .eq("provider", providerId)
-              .eq("providerAccountId", email ?? phone!),
+            q.eq("provider", providerId).eq("providerAccountId", identifier),
           )
           .unique();
 
-  const provider = getProviderOrThrow(providerId, allowExtraProviders) as
-    | EmailConfig
-    | PhoneConfig;
   const { accountId } = await upsertUserAndAccount(
     ctx,
     await getAuthSessionId(ctx),
     existingAccount !== null
       ? { existingAccount }
-      : { providerAccountId: email ?? phone! },
+      : { providerAccountId: identifier },
     provider.type === "email"
-      ? { type: "email", provider, profile: { email: email! } }
-      : { type: "phone", provider, profile: { phone: phone! } },
+      ? { type: "email", provider, profile: { email: identifier } }
+      : { type: "phone", provider, profile: { phone: identifier } },
     config,
   );
   await generateUniqueVerificationCode(
@@ -69,9 +75,9 @@ export async function createVerificationCodeImpl(
     providerId,
     code,
     expirationTime,
-    { email, phone },
+    provider.type === "email" ? { email: identifier } : { phone: identifier },
   );
-  return email ?? phone!;
+  return identifier;
 }
 
 export const callCreateVerificationCode = async (
