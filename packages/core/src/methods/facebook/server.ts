@@ -108,6 +108,9 @@ export type FacebookOptions = {
  * 2. Add `<site-url>/oauth/facebook/callback` to the Valid OAuth Redirect
  *    URIs of the app's Facebook Login settings in the Meta developer
  *    dashboard.
+ * 3. Leave Require App Secret switched off in the app's advanced settings.
+ *    With it on, Facebook expects an `appsecret_proof` on every API call.
+ *    The callback does not send one, so the profile request fails.
  *
  * The `httpPrefix` alone determines the callback URL.
  */

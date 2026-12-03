@@ -28,6 +28,8 @@ const http: HttpRouter = buildCallbackRouter<ClaimedRequest>({
     clientId: env.CLIENT_ID,
     clientSecret: () => env.CLIENT_SECRET,
     // Facebook returns no id_token, so identity comes from this instead.
+    // The request carries no `appsecret_proof`, so it fails for an app that
+    // has Require App Secret switched on.
     userInfoEndpoints: USER_INFO_ENDPOINTS,
   }),
 });

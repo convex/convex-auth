@@ -534,6 +534,10 @@ on it can sign in. To let everyone else sign in, publish the app and switch
 the `public_profile` and `email` permissions from Standard Access to Advanced
 Access.
 
+Leave Require App Secret switched off in the app's advanced settings. With it
+on, Facebook expects an `appsecret_proof` on every API call. The method does
+not send one, so sign-in fails when the callback reads the user's profile.
+
 </Step>
 
 <Step title="Set the environment variables">
