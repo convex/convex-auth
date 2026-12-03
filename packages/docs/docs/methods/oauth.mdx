@@ -1,6 +1,6 @@
 ---
 sidebar_position: 5
-title: OAuth (Apple, Google, GitHub, and Discord)
+title: OAuth (Apple, Google, GitHub, Discord, and Facebook)
 description: Allow users to sign-in with an account on a supported provider.
 ---
 
@@ -8,11 +8,12 @@ import Tabs from "@theme/Tabs";
 import TabItem from "@theme/TabItem";
 
 The OAuth components and their sign-in methods (set up with `setupApple`,
-`setupGoogle`, `setupGithub`, and `setupDiscord`) allow your users to login via
-their existing Apple, Google, GitHub, or Discord accounts.
+`setupGoogle`, `setupGithub`, `setupDiscord`, and `setupFacebook`) allow your
+users to login via their existing Apple, Google, GitHub, Discord, or Facebook
+accounts.
 
 The steps below will guide you through configuring Apple, Google, GitHub,
-and/or Discord login. In the end, your Convex deployment will host HTTP routes for
+Discord, and/or Facebook login. In the end, your Convex deployment will host HTTP routes for
 handling the OAuth callbacks and redirect back to your application for handling
 the result.
 
@@ -491,6 +492,120 @@ In your front-end, install hooks and attach listeners for initiating OAuth login
 Include an `App.tsx` like the following in your application:
 
 ```tsx file="examples/react-discord/src/App.tsx" title="src/App.tsx"
+```
+
+</Step>
+
+</StepByStep>
+
+</TabItem>
+
+<TabItem value="Facebook" label="Facebook">
+
+<StepByStep>
+
+<Step title="Register the OAuth app">
+
+To allow users to login to your app via Facebook, you'll need to register an
+app with Meta. The method asks Facebook for the `public_profile` and `email`
+permissions.
+
+:::info
+
+Create an app in the [Meta for Developers
+dashboard](https://developers.facebook.com/apps/creation/) before proceeding.
+Pick the "Authenticate and request data from users with Facebook Login" use
+case.
+
+In the app's Facebook Login settings, add a redirect URI under Valid OAuth
+Redirect URIs.
+
+:::
+
+The redirect URI will be based on your `CONVEX_SITE_URL`; something like
+`https://happy-animal-123.convex.site/oauth/facebook/callback`. You can get your actual `CONVEX_SITE_URL` with this command:
+
+```sh
+npx convex env get CONVEX_SITE_URL
+```
+
+While the Facebook app is in development mode, only the people who have a role
+on it can sign in. To let everyone else sign in, publish the app and switch
+the `public_profile` and `email` permissions from Standard Access to Advanced
+Access.
+
+</Step>
+
+<Step title="Set the environment variables">
+
+The app's basic settings page shows its App ID and App Secret. These are the
+client ID and the client secret. You will store those values as [environment
+variables](https://docs.convex.dev/production/environment-variables#declaring)
+on your Convex deployment.
+
+Here are the Convex CLI commands to do that (you'll need to substitute your
+actual App ID and App Secret values):
+
+```sh
+npx convex env set AUTH_FACEBOOK_CLIENT_ID YOUR_FACEBOOK_APP_ID
+npx convex env set AUTH_FACEBOOK_CLIENT_SECRET YOUR_FACEBOOK_APP_SECRET
+npx convex env set SITE_URL https://my-app.example # Replace this with the origin of your frontend, which the sign-in flow returns to. Without it, only http://localhost:5173 is allowed
+```
+
+</Step>
+
+<Step title="Install the component">
+
+Register the Facebook oauth component alongside the core in
+`convex/convex.config.ts`. You will declare the environment variables that you
+created above as part of your application's `env` and then pass those values to
+the component.
+
+```ts file="examples/react-facebook/convex/convex.config.ts" title="convex/convex.config.ts" highlight="import authFacebook from" highlight="app.use(authFacebook, {...});" highlight="AUTH_FACEBOOK_CLIENT_ID:" highlight="AUTH_FACEBOOK_CLIENT_SECRET:" highlight="SITE_URL:"
+```
+
+</Step>
+
+<Step title="Set up user creation">
+
+Write a `createUser` mutation that creates a row in your `users` table and
+returns its id. The method calls it the first time it sees an account.
+
+Facebook does not say whether an email address is verified, so you should not
+use `profile.email` to link the Facebook account to an existing user. The
+profile has no email at all when the account has none or the user declined to
+share it. The `profile.avatarUrl` link expires, so copy the picture into your
+own storage if you need to keep it.
+
+```ts file="examples/react-facebook/convex/users.ts" title="convex/users.ts"
+```
+
+</Step>
+
+<Step title="Set up the public backend functions">
+
+Set up the `facebook` method with `setupFacebook` and export the mutations for
+starting and completing OAuth login that it hands back once you attach the
+callback that creates your user rows, in `convex/auth.ts`.
+
+Just like `createUser` is attached below, you can also attach an optional
+`onSignIn` mutation, called with the resolved `userId` on every sign-in, the
+first one included. Anything you want to happen each time someone signs in
+belongs there, so `createUser` only has to handle what is true at creation
+time. This example doesn't use it, but it's available if you need it.
+
+```ts file="examples/react-facebook/convex/auth.ts" title="convex/auth.ts" highlight="import { setupFacebook }" highlight="export const { startSignInWithFacebook...}).attachUserCallbacks({ createUser: internal.users.createUser });" highlight="const SITE_URL"
+```
+
+</Step>
+
+<Step title="Set up the authentication UI">
+
+In your front-end, install hooks and attach listeners for initiating OAuth login.
+
+Include an `App.tsx` like the following in your application:
+
+```tsx file="examples/react-facebook/src/App.tsx" title="src/App.tsx"
 ```
 
 </Step>
