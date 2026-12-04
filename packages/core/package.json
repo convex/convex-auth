@@ -254,6 +254,20 @@
       "types": "./dist/methods/discord/react.d.ts",
       "default": "./dist/methods/discord/react.js"
     },
+    "./methods/facebook/server": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/methods/facebook/server.d.ts"
+      },
+      "types": "./dist/methods/facebook/server.d.ts",
+      "default": "./dist/methods/facebook/server.js"
+    },
+    "./methods/facebook/react": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/methods/facebook/react.d.ts"
+      },
+      "types": "./dist/methods/facebook/react.d.ts",
+      "default": "./dist/methods/facebook/react.js"
+    },
     "./components/username/convex.config.js": {
       "convex-auth-internal-types": {
         "types": "./dist/internal-types/components/username/convex.config.d.ts"
@@ -485,7 +499,36 @@
       "types": "./dist/components/discord/_generated/component.d.ts",
       "default": "./dist/components/discord/_generated/component.js"
     },
-    "./components/discord/test": "./src/testing/discord.ts"
+    "./components/discord/test": "./src/testing/discord.ts",
+    "./components/facebook/convex.config.js": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/facebook/convex.config.d.ts"
+      },
+      "types": "./dist/components/facebook/convex.config.d.ts",
+      "default": "./dist/components/facebook/convex.config.js"
+    },
+    "./components/facebook/convex.config": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/facebook/convex.config.d.ts"
+      },
+      "types": "./dist/components/facebook/convex.config.d.ts",
+      "default": "./dist/components/facebook/convex.config.js"
+    },
+    "./components/facebook/_generated/component.js": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/facebook/_generated/component.d.ts"
+      },
+      "types": "./dist/components/facebook/_generated/component.d.ts",
+      "default": "./dist/components/facebook/_generated/component.js"
+    },
+    "./components/facebook/_generated/component": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/facebook/_generated/component.d.ts"
+      },
+      "types": "./dist/components/facebook/_generated/component.d.ts",
+      "default": "./dist/components/facebook/_generated/component.js"
+    },
+    "./components/facebook/test": "./src/testing/facebook.ts"
   },
   "dependencies": {
     "@convex-dev/batch-worker": "^0.3.2",
