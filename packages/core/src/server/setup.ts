@@ -18,6 +18,10 @@ import {
   type UserCallbacks,
 } from "../lib/types.ts";
 import { getAuthUserId } from "./userId.ts";
+import {
+  type AccessTokenAlgorithm,
+  resolveAccessTokenAlgorithm,
+} from "../lib/accessToken.ts";
 import { resolveTtlConfig } from "../lib/ttl.ts";
 import { componentPathOf } from "../lib/componentPath.ts";
 
@@ -188,6 +192,9 @@ export type AuthCore<UsersTable extends string = string> = {
  *
  * Changes to access token TTLs impact newly minted tokens, not ones that have
  * already been issued. Session/refresh related TTLs apply to all issued tokens.
+ *
+ * The signature algorithm of the access tokens is configurable here too, with
+ * `accessTokenAlgorithm`. It defaults to ES256.
  */
 export function setupConvexAuth<UsersTable extends string = "users">(options: {
   component: ComponentApi;
@@ -244,11 +251,28 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
    * configured when it is checked.
    */
   sessionMaxLifetimeSeconds?: number;
+  /**
+   * The signature algorithm of the access tokens. Defaults to `"ES256"`.
+   *
+   * `"ML-DSA-44"` is a post-quantum algorithm
+   * ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)). The deployment's
+   * backend must be able to sign it, and `convex/auth.config.ts` must list
+   * `convexAuthProvider({ algorithm: "ML-DSA-44" })` before this is set:
+   * Convex accepts a token only through a provider of its algorithm.
+   *
+   * Changes to this value impact newly minted tokens, not ones that have
+   * already been issued. A session keeps its refresh token, and gets a token
+   * of the new algorithm at its next refresh.
+   */
+  accessTokenAlgorithm?: AccessTokenAlgorithm;
 }): AuthCore<UsersTable> {
   const { component } = options;
   // Resolved once, when the app's modules load, so an invalid configuration
   // fails the deploy rather than the first sign-in.
   const ttl = resolveTtlConfig(options);
+  const accessTokenAlgorithm = resolveAccessTokenAlgorithm(
+    options.accessTokenAlgorithm,
+  );
   // The default only matters to the type system (the core never touches the
   // table), but keep the value in sync with the `= "users"` default above.
   const usersTable = options.usersTable ?? ("users" as UsersTable);
@@ -260,6 +284,7 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
       return await ctx.runMutation(component.public.refresh, {
         refreshToken: args.refreshToken,
         ...ttl,
+        accessTokenAlgorithm,
       });
     },
   });
@@ -368,6 +393,7 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
             userId: args.userId,
             onSignInHandle: await onSignInHandle(),
             ...ttl,
+            accessTokenAlgorithm,
           },
         );
       },

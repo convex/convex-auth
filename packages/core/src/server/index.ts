@@ -10,6 +10,10 @@
  * @module
  */
 
-export { convexAuthProvider } from "./authProvider.ts";
+export {
+  convexAuthProvider,
+  type ConvexAuthMlDsa44Provider,
+} from "./authProvider.ts";
+export type { AccessTokenAlgorithm } from "../lib/accessToken.ts";
 export { setupConvexAuth, type AuthCore } from "./setup.ts";
 export { getAuthUserId } from "./userId.ts";

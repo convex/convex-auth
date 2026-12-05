@@ -16,6 +16,12 @@ import {
   type CreateUserFn,
   type OnSignInFn,
 } from "../lib/types.ts";
+import {
+  type AccessTokenAlgorithm,
+  DEFAULT_ACCESS_TOKEN_ALGORITHM,
+  signAccessToken,
+  vAccessTokenAlgorithm,
+} from "../lib/accessToken.ts";
 import { sha256Hex } from "../lib/crypto.ts";
 import { assertMountedAsCore } from "../lib/coreComponent.ts";
 import {
@@ -41,8 +47,8 @@ import {
 
 // --- Configuration ---------------------------------------------------------
 
-// `aud` claim; must match `applicationID` in the app's auth.config.ts.
-const AUDIENCE = "convex-auth";
+// The `aud` claim must match `applicationID` in the app's auth.config.ts. It
+// depends on the algorithm of the token (see `accessTokenAudience`).
 
 // The `iss` claim is set by the deployment when this component calls
 // `ctx.auth.signJwt`: `${CONVEX_CLOUD_URL}/components/auth`, which is what the
@@ -59,15 +65,19 @@ const AUDIENCE = "convex-auth";
  * The subject is the session id, not the user id: the app resolves the user
  * through the session (see `getSession`), so a revoked session stops
  * resolving to a user before its tokens expire.
+ *
+ * The deployment signs with `algorithm`, the app's configuration.
  */
 async function mintAccessToken(
   ctx: MutationCtx,
   sessionId: Id<"sessions">,
   ttlSeconds: number,
+  algorithm: AccessTokenAlgorithm,
 ): Promise<string> {
-  const token = await ctx.auth.signJwt({
-    claims: { sub: sessionId, aud: AUDIENCE },
-    expiresInSeconds: ttlSeconds,
+  const token = await signAccessToken(ctx.auth, {
+    sessionId,
+    ttlSeconds,
+    algorithm,
   });
   assertMountedAsCore(token);
   return token;
@@ -78,6 +88,7 @@ async function issueSession(
   userId: string,
   component: string,
   ttl: TtlConfig,
+  accessTokenAlgorithm: AccessTokenAlgorithm,
 ): Promise<TokenBundle> {
   const now = Date.now();
   await recordTtlConfig(ctx, ttl);
@@ -100,6 +111,7 @@ async function issueSession(
     ctx,
     sessionId,
     ttl.accessTokenTtlSeconds,
+    accessTokenAlgorithm,
   );
   return {
     accessToken,
@@ -212,7 +224,9 @@ async function notifySignIn(
  *
  * The JWT accessToken in the return value is signed by the deployment, with
  * `iss = ${CONVEX_CLOUD_URL}/components/auth`. The token and session lifetimes
- * are the app's configuration, which `setupConvexAuth` resolves and passes in.
+ * and the algorithm of the access token are the app's configuration, which
+ * `setupConvexAuth` resolves and passes in. The algorithm is ES256 when it is
+ * left out.
  */
 export const _internal_dangerous_signIn = mutation({
   args: {
@@ -221,6 +235,7 @@ export const _internal_dangerous_signIn = mutation({
     userId: v.string(),
     onSignInHandle: v.optional(v.string()),
     ...vTtlConfigFields,
+    accessTokenAlgorithm: v.optional(vAccessTokenAlgorithm),
   },
   returns: vTokenBundle,
   handler: async (ctx, args): Promise<TokenBundle> => {
@@ -231,7 +246,13 @@ export const _internal_dangerous_signIn = mutation({
     }
     await recordCreatedUserId(ctx, userId);
     await notifySignIn(ctx, claims, userId, args.onSignInHandle);
-    return await issueSession(ctx, userId, args.componentPath, ttl);
+    return await issueSession(
+      ctx,
+      userId,
+      args.componentPath,
+      ttl,
+      args.accessTokenAlgorithm ?? DEFAULT_ACCESS_TOKEN_ALGORITHM,
+    );
   },
 });
 
@@ -347,11 +368,15 @@ export const getSession = query({
  * `STANDARD_ISSUED_REFRESH_TOKEN_LIMIT`. Whichever one the client keeps is
  * redeemed on its next refresh, and the rest are dropped without ever being
  * presented.
+ *
+ * The fresh access token has the algorithm of the app's configuration at the
+ * time of the refresh, not the algorithm of the session's earlier tokens.
  */
 export const refresh = mutation({
   args: {
     refreshToken: v.string(),
     ...vTtlConfigFields,
+    accessTokenAlgorithm: v.optional(vAccessTokenAlgorithm),
   },
   returns: vRefreshResult,
   handler: async (ctx, args): Promise<RefreshResult> => {
@@ -447,6 +472,7 @@ export const refresh = mutation({
       ctx,
       session._id,
       ttl.accessTokenTtlSeconds,
+      args.accessTokenAlgorithm ?? DEFAULT_ACCESS_TOKEN_ALGORITHM,
     );
     return {
       kind: "rotated",

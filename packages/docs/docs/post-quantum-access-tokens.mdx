@@ -1,0 +1,167 @@
+---
+sidebar_position: 7
+title: Post-quantum access tokens
+description: Sign the access tokens of Convex Auth with ML-DSA-44.
+---
+
+Your deployment signs the access tokens of Convex Auth with its own key. By
+default the signature algorithm is ES256. You can choose ML-DSA-44 instead, a
+post-quantum signature algorithm
+([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), and
+[RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) for its use in a JWT).
+
+This changes how the access token is signed, and three things that follow from
+it: the `alg` and `kid` of the token's header, its `aud` claim, which becomes
+`convex-auth-ml-dsa-44`, and the URL of the key that verifies it. Refresh
+tokens are random values, not signed tokens, so they are the same with either
+algorithm.
+
+## Before you start
+
+- **Your deployment's backend must support ML-DSA.** It must accept
+  `algorithm: "ML-DSA-44"` in a `customJwt` provider, and it must be able to
+  sign ML-DSA-44 tokens. If it does not accept the provider, the deploy fails.
+  If it cannot sign the tokens, the deploy succeeds, and then every sign-in and
+  every refresh fails with an error that says the backend cannot sign ML-DSA
+  tokens yet. Every session stops within `accessTokenTtlSeconds`, which is one
+  minute by default: a browser client loses its authentication, and the
+  Next.js proxy fails the request.
+- **Prove one sign-in first.** Nothing checks at deploy that the backend can
+  sign. Sign in once with ML-DSA-44 on a dev or preview deployment before you
+  switch production. If the backend cannot sign yet, remove
+  `accessTokenAlgorithm` from `setupConvexAuth`, and list
+  `convexAuthProvider()` in `convex/auth.config.ts`, until it can.
+- **Your `convex` package must know the algorithm.** The examples below
+  typecheck with the releases of `convex` whose `customJwt` providers have
+  `"ML-DSA-44"` as an `algorithm`.
+- **The access token is about 3,600 characters.** An ES256 token is about 450
+  characters. The ML-DSA-44 signature alone is 2,420 bytes.
+  - A browser keeps the token in memory or in `localStorage`, which has room.
+  - The [Next.js integration](./ssr-nextjs/setup.mdx) keeps the token in one
+    cookie. A browser stores a cookie of up to 4,096 bytes, name included. The
+    token fits, with about 450 bytes to spare. A long custom domain in
+    `CONVEX_CLOUD_URL` uses some of those.
+  - On React Native the limit is that of the secure storage you chose.
+    [`expo-secure-store`](https://docs.expo.dev/versions/latest/sdk/securestore/)
+    notes that some iOS releases refused values above about 2,048 bytes, which
+    is less than this token. A refused write fails the sign-in or the refresh.
+    Test on the oldest iOS version you support before you switch.
+
+## Set up a new app
+
+List the ML-DSA-44 provider in `convex/auth.config.ts`:
+
+```ts title="convex/auth.config.ts"
+import type { AuthConfig } from "convex/server";
+import { convexAuthProvider } from "@convex-dev/auth/server";
+
+export default {
+  providers: [convexAuthProvider({ algorithm: "ML-DSA-44" })],
+} satisfies AuthConfig;
+```
+
+Then choose the algorithm in `convex/auth.ts`:
+
+```ts title="convex/auth.ts"
+import { components } from "./_generated/api";
+import { setupConvexAuth } from "@convex-dev/auth/server";
+
+const auth = setupConvexAuth({
+  component: components.auth,
+  accessTokenAlgorithm: "ML-DSA-44",
+});
+export const { signOut, refreshSession, isAuthenticated } = auth;
+```
+
+## Move an existing app
+
+Convex verifies a token with one provider: the first one whose issuer and
+audience match the token. The two providers of Convex Auth have the same issuer
+and different audiences, thus you can list both, and the tokens of both
+algorithms are accepted while you switch. Nobody is signed out of Convex.
+
+<StepByStep>
+
+<Step title="List both providers">
+
+```ts title="convex/auth.config.ts"
+import type { AuthConfig } from "convex/server";
+import { convexAuthProvider } from "@convex-dev/auth/server";
+
+export default {
+  providers: [
+    convexAuthProvider(),
+    convexAuthProvider({ algorithm: "ML-DSA-44" }),
+  ],
+} satisfies AuthConfig;
+```
+
+Deploy this first. Nothing changes for your users yet.
+
+If anything else verifies these tokens, update it before the next step, so that
+it accepts both audiences and both algorithms, each with its own key URL. That
+is a service that verifies the tokens itself, or another deployment that lists
+a `customJwt` provider for them. See
+[Verify the tokens outside Convex](#verify-the-tokens-outside-convex).
+
+</Step>
+
+<Step title="Switch the algorithm">
+
+Pass `accessTokenAlgorithm: "ML-DSA-44"` to `setupConvexAuth`, as shown above,
+and deploy. Do it on a dev or preview deployment first, and sign in there: if
+the backend cannot sign ML-DSA-44 tokens, every sign-in and every refresh fails
+from this deploy on.
+
+From this deploy on, every sign-in and every refresh mints an ML-DSA-44 token.
+The ES256 tokens that are already issued stay valid until they expire. A
+session keeps its refresh token, and gets an ML-DSA-44 token at its next
+refresh:
+
+- A browser client refreshes shortly before its access token expires.
+- A Next.js app keeps the ES256 token of its cookie until that token is close
+  to its expiry, then refreshes.
+
+</Step>
+
+<Step title="Remove the ES256 provider">
+
+Wait at least as long as your access-token lifetime (`accessTokenTtlSeconds`,
+one minute by default and at most one hour), so that no ES256 token is still
+valid. Then list only `convexAuthProvider({ algorithm: "ML-DSA-44" })`, and
+deploy.
+
+</Step>
+
+</StepByStep>
+
+To go back to ES256, do the same steps in the other direction: list both
+providers, remove `accessTokenAlgorithm`, wait, then remove the ML-DSA-44
+provider.
+
+## Verify the tokens outside Convex
+
+Your deployment publishes its ML-DSA-44 key at
+`${CONVEX_CLOUD_URL}/.well-known/jwks.json?alg=ML-DSA-44`. The key set at
+`/.well-known/jwks.json` holds the ES256 key only, because several JWT
+libraries refuse a whole key set when it holds a key type they don't know.
+
+The deployment keeps its ES256 key, and it can sign ES256 tokens under the same
+issuer. Thus a service that verifies the tokens itself must accept only the
+algorithm and the audience it expects. With [jose](https://github.com/panva/jose)
+6.1 or later, on a runtime whose WebCrypto supports ML-DSA (Node.js 24.7 or
+later):
+
+```ts
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+const keys = createRemoteJWKSet(
+  new URL(`${CONVEX_CLOUD_URL}/.well-known/jwks.json?alg=ML-DSA-44`),
+);
+
+const { payload } = await jwtVerify(token, keys, {
+  issuer: `${CONVEX_CLOUD_URL}/components/auth`,
+  audience: "convex-auth-ml-dsa-44",
+  algorithms: ["ML-DSA-44"],
+});
+```

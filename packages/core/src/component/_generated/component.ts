@@ -35,6 +35,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
+          accessTokenAlgorithm?: "ES256" | "ML-DSA-44";
           accessTokenTtlSeconds: number;
           claims: { method: string; profile: any };
           componentPath: string;
@@ -80,6 +81,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
+          accessTokenAlgorithm?: "ES256" | "ML-DSA-44";
           accessTokenTtlSeconds: number;
           refreshInactivityTimeoutSeconds: number;
           refreshToken: string;
