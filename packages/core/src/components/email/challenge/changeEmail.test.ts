@@ -6,6 +6,7 @@ import {
 } from "../../../testing/resend.ts";
 import { api } from "../_generated/api.ts";
 import {
+  userAttestation,
   seedEmail,
   seedChallenge,
   setup as setupComponent,
@@ -219,17 +220,17 @@ describe("concurrent challenges for one address", () => {
   });
 });
 
-describe("challenge.changeEmail._internal_dangerous_start", () => {
+describe("challenge.changeEmail.start", () => {
   test("sends a link to the new address, and the completion replaces the old one", async () => {
     const t = setup();
     await seedEmail(t, "user1", "old@example.com", true);
     const result = await t
       .withRequestMetadata({ ip: IP })
-      .mutation(api.challenge.changeEmail._internal_dangerous_start, {
+      .mutation(api.challenge.changeEmail.start, {
         email: "new@example.com",
         url: URL,
         emailSender: await stubEmailSender(t),
-        userId: "user1",
+        user: await userAttestation(t, "user1"),
       });
     expect(result).toMatchObject({ success: true });
     if (!result.success) {
@@ -271,11 +272,11 @@ describe("challenge.changeEmail._internal_dangerous_start", () => {
     await seedEmail(t, "user2", "new@example.com", true);
     const result = await t
       .withRequestMetadata({ ip: IP })
-      .mutation(api.challenge.changeEmail._internal_dangerous_start, {
+      .mutation(api.challenge.changeEmail.start, {
         email: "new@example.com",
         url: URL,
         emailSender: await stubEmailSender(t),
-        userId: "user1",
+        user: await userAttestation(t, "user1"),
       });
     expect(result).toEqual({
       success: false,
@@ -302,11 +303,11 @@ describe("challenge.changeEmail.check", () => {
 
     const start = await t
       .withRequestMetadata({ ip: IP })
-      .mutation(api.challenge.changeEmail._internal_dangerous_start, {
+      .mutation(api.challenge.changeEmail.start, {
         email: "new@example.com",
         url: URL,
         emailSender: await stubEmailSender(t),
-        userId: "user1",
+        user: await userAttestation(t, "user1"),
       });
     expect(start).toMatchObject({ success: true });
   });
