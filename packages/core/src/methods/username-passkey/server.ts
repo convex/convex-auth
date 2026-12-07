@@ -326,14 +326,12 @@ export function setupUsernamePasskey<UsersTable extends string>(
          *    conflict, and `checkRegistrationForNewUser` (the full WebAuthn
          *    verification as a query). Each failure, correctable or not,
          *    returns a `userError` here, before anything exists.
-         * 2. Writes that cannot fail after the checks:
-         *    `ctx.convexAuth.createUser` mints the user, `setUsername` stores the username,
-         *    `_internal_dangerous_finishRegistrationForNewUser` stores the
-         *    passkey, and `completeSignIn` mints the session. None of them can
-         *    fail after step 1 inside the same transaction, so a failure
-         *    throws and rolls everything back. The session comes last so that
-         *    the app's `onSignIn` can read the username and the passkey on
-         *    the first sign-in too.
+         * 2. Writes that cannot fail after the checks: `createUser` creates
+         *    the user, `setUsername` stores the username,
+         *    `finishRegistrationForNewUser` stores the passkey and attests the
+         *    user, and `createSession` creates the session from that
+         *    attestation. None of them can fail after step 1 inside the same
+         *    transaction, so a failure throws and rolls everything back.
          */
         finishSignUpWithUsernamePasskey: authMutation({
           args: {
@@ -390,7 +388,7 @@ export function setupUsernamePasskey<UsersTable extends string>(
               return { status: "error", userError };
             }
 
-            const { userId } = await ctx.convexAuth.createUser({
+            const { userId, newUser } = await ctx.convexAuth.createUser({
               profile: {},
             });
 
@@ -412,12 +410,11 @@ export function setupUsernamePasskey<UsersTable extends string>(
             // Store the verified credential, link the handle to the new
             // user, and consume the challenge.
             const registrationResult = await ctx.runMutation(
-              component.registration
-                ._internal_dangerous_finishRegistrationForNewUser,
+              component.registration.finishRegistrationForNewUser,
               {
                 expectedRpId: rpId,
                 expectedOrigin: origin,
-                newUserId: userId,
+                newUser,
                 response: args.response,
                 name: passkeyName,
               },
@@ -433,11 +430,13 @@ export function setupUsernamePasskey<UsersTable extends string>(
               );
             }
 
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId,
+            // The passkey component attested the user, thus the core
+            // creates the session.
+            const tokens = await ctx.convexAuth.createSession({
+              attestation: registrationResult.attestation,
               profile: {},
-              authenticatedBy: component,
             });
+
             return { status: "complete", tokens };
           },
         }),
@@ -479,10 +478,9 @@ export function setupUsernamePasskey<UsersTable extends string>(
               { userId },
             );
 
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId,
+            const tokens = await ctx.convexAuth.createSession({
+              attestation: authenticationResult.attestation,
               profile: {},
-              authenticatedBy: component,
             });
             return { status: "complete", tokens, username };
           },

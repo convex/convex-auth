@@ -44,7 +44,12 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             type: "public-key";
           };
         },
-        | { passkeyId: string; success: true; userId: string }
+        | {
+            attestation: string;
+            passkeyId: string;
+            success: true;
+            userId: string;
+          }
         | {
             success: false;
             userError:
@@ -99,36 +104,6 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           },
         Name
       >;
-      _internal_dangerous_finishRegistrationForNewUser: FunctionReference<
-        "mutation",
-        "internal",
-        {
-          expectedOrigin: string | Array<string>;
-          expectedRpId: string;
-          name?: string;
-          newUserId: string;
-          response: {
-            clientExtensionResults: {};
-            id: string;
-            rawId: string;
-            response: {
-              attestationObject: string;
-              clientDataJSON: string;
-              transports?: Array<string>;
-            };
-            type: "public-key";
-          };
-        },
-        | { passkeyId: string; success: true }
-        | {
-            success: false;
-            userError:
-              | { error: "CHALLENGE_EXPIRED" }
-              | { error: "PROTOCOL_ERROR" }
-              | { error: "INVALID_NAME" };
-          },
-        Name
-      >;
       checkRegistrationForNewUser: FunctionReference<
         "query",
         "internal",
@@ -171,6 +146,36 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "internal",
         { userId: string },
         null,
+        Name
+      >;
+      finishRegistrationForNewUser: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          expectedOrigin: string | Array<string>;
+          expectedRpId: string;
+          name?: string;
+          newUser: string;
+          response: {
+            clientExtensionResults: {};
+            id: string;
+            rawId: string;
+            response: {
+              attestationObject: string;
+              clientDataJSON: string;
+              transports?: Array<string>;
+            };
+            type: "public-key";
+          };
+        },
+        | { attestation: string; passkeyId: string; success: true }
+        | {
+            success: false;
+            userError:
+              | { error: "CHALLENGE_EXPIRED" }
+              | { error: "PROTOCOL_ERROR" }
+              | { error: "INVALID_NAME" };
+          },
         Name
       >;
       listPasskeys: FunctionReference<

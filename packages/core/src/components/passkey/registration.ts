@@ -26,7 +26,7 @@
  *    │                     ├─────────────────────────────────────────────────────▶│  │  verify it, write nothing
  *    │                     │◀─────────────────────────────────────────────────────┤  │
  *    │                     ├─▶ create the user                                    │  │
- *    │                     │  _internal_dangerous_finishRegistrationForNewUser()  │  │
+ *    │                     │  finishRegistrationForNewUser()                      │  │
  *    │                     ├─────────────────────────────────────────────────────▶│  │  store the passkey, own the handle
  *    │                     │◀─────────────────────────────────────────────────────┤  │
  *    │◀────────────────────┤                                                      │  ┘
@@ -66,6 +66,7 @@
  */
 
 import { Infer, v } from "convex/values";
+import { attestUser, verifyNewUser } from "../custom.ts";
 import { mutation, MutationCtx, query, QueryCtx } from "./_generated/server.ts";
 import { Doc, Id } from "./_generated/dataModel.ts";
 import { verifyRegistrationResponse } from "@simplewebauthn/server";
@@ -116,7 +117,7 @@ function toBase64URL(bytes: ArrayBuffer): string {
  * Start a registration ceremony for a user that does not exist yet.
  *
  * The function makes a handle with no owner, because the user row does not
- * exist when the ceremony starts. `_internal_dangerous_finishRegistrationForNewUser`
+ * exist when the ceremony starts. `finishRegistrationForNewUser`
  * links the handle to the user that the caller creates in the same transaction.
  */
 export const startRegistrationForNewUser = mutation({
@@ -244,7 +245,7 @@ const checkRegistrationResult = v.union(
 type CheckRegistrationResult = Infer<typeof checkRegistrationResult>;
 
 /**
- * Run the verifications of `_internal_dangerous_finishRegistrationForNewUser`, without
+ * Run the verifications of `finishRegistrationForNewUser`, without
  * any write if the registration can succeed.
  *
  * A transactional sign-up flow calls this query first, before it creates
@@ -252,7 +253,7 @@ type CheckRegistrationResult = Infer<typeof checkRegistrationResult>;
  * stored: there is no way to store an unverified credential through it.
  *
  * Guarantee: when `checkRegistrationForNewUser` returns `success: true` inside
- * a mutation, a `_internal_dangerous_finishRegistrationForNewUser` call with the same
+ * a mutation, a `finishRegistrationForNewUser` call with the same
  * arguments in the same mutation does not return a `userError`.
  */
 export const checkRegistrationForNewUser = query({
@@ -285,12 +286,30 @@ const finishRegistrationResult = v.union(
 );
 type FinishRegistrationResult = Infer<typeof finishRegistrationResult>;
 
+const finishRegistrationForNewUserResult = v.union(
+  v.object({
+    success: v.literal(true),
+    passkeyId: v.string(),
+    // A user attestation for the new user: the user registered a passkey.
+    // The sign-in method exchanges it for a session.
+    attestation: v.string(),
+  }),
+  v.object({
+    success: v.literal(false),
+    userError: v.union(finishRegistrationUserError, invalidNameUserError),
+  }),
+);
+type FinishRegistrationForNewUserResult = Infer<
+  typeof finishRegistrationForNewUserResult
+>;
+
 /**
- * Finish a registration ceremony that `startRegistrationForNewUser` started.
+ * Finish a registration ceremony that `startRegistrationForNewUser` started,
+ * and attest the new user.
  *
- * `newUserId` is the user that the caller creates in the same transaction.
- * The function links the handle of the ceremony to that user and stores the
- * credential.
+ * `newUser` is the new-user attestation that the core's `createUser`
+ * returned in the same transaction. The function links the handle of the
+ * ceremony to that user and stores the credential.
  *
  * Each failure comes back as a `userError`. A client that does not respect
  * the WebAuthn protocol gets `PROTOCOL_ERROR`, and the backend logs say
@@ -299,17 +318,12 @@ type FinishRegistrationResult = Infer<typeof finishRegistrationResult>;
  * A caller that wants to be sure that this call succeeds before it creates
  * data can call {@link checkRegistrationForNewUser} first, in the same mutation.
  *
- * DANGER: the passkey goes to `newUserId`, whichever user it is, as long as
- * the user has no passkey handle yet. An unverified `newUserId` lets an
- * attacker add their passkey to another user's account.
- *
- * TODO: ensure that the user ID is a user that the current mutation has just
- * created.
+ * Throws when `newUser` is not a valid new-user attestation of the core.
  */
-export const _internal_dangerous_finishRegistrationForNewUser = mutation({
-  args: { ...finishRegistrationArgs, newUserId: v.string() },
-  returns: finishRegistrationResult,
-  handler: async (ctx, args): Promise<FinishRegistrationResult> => {
+export const finishRegistrationForNewUser = mutation({
+  args: { ...finishRegistrationArgs, newUser: v.string() },
+  returns: finishRegistrationForNewUserResult,
+  handler: async (ctx, args): Promise<FinishRegistrationForNewUserResult> => {
     if (args.name !== undefined && !passkeyNameIsValid(args.name)) {
       return { success: false, userError: { error: "INVALID_NAME" } };
     }
@@ -317,29 +331,36 @@ export const _internal_dangerous_finishRegistrationForNewUser = mutation({
     if (result.userError !== null) {
       return { success: false, userError: result.userError };
     }
+    // After the ceremony, which can fail for the user. An invalid attestation
+    // throws, thus the transaction does not commit the consumed challenge.
+    const { userId: newUserId } = await verifyNewUser(args.newUser);
     const existingHandle = await ctx.db
       .query("handles")
-      .withIndex("by_userId", (q) => q.eq("userId", args.newUserId))
+      .withIndex("by_userId", (q) => q.eq("userId", newUserId))
       .first();
     if (existingHandle !== null) {
       // Invariant: the new-user flow only runs for a brand-new user, which
       // cannot have a handle already.
       throw new Error(
-        "Invariant violation: The user already has a different handle. _internal_dangerous_finishRegistrationForNewUser is being called for a user that is not new.",
+        "Invariant violation: The user already has a different handle. finishRegistrationForNewUser is being called for a user that is not new.",
       );
     }
     await ctx.db.patch("handles", result.handle._id, {
-      userId: args.newUserId,
+      userId: newUserId,
     });
     const passkeyId = await ctx.db.insert("passkeys", {
-      userId: args.newUserId,
+      userId: newUserId,
       name: args.name,
       transports: args.response.response.transports,
       credentialId: result.credential.credentialId,
       publicKey: result.credential.publicKey,
       counter: result.credential.counter,
     });
-    return { success: true, passkeyId };
+    return {
+      success: true,
+      passkeyId,
+      attestation: await attestUser(ctx, { verifiedUserId: newUserId }),
+    };
   },
 });
 
@@ -357,7 +378,7 @@ export const _internal_dangerous_finishRegistrationForNewUser = mutation({
  * Each failure comes back as a `userError`. A client that does not respect the
  * WebAuthn protocol gets `PROTOCOL_ERROR`, and the backend logs say which check
  * failed. A ceremony that `startRegistrationForNewUser` started gets
- * `PROTOCOL_ERROR` too: only `_internal_dangerous_finishRegistrationForNewUser` can
+ * `PROTOCOL_ERROR` too: only `finishRegistrationForNewUser` can
  * finish it. A ceremony that a different user started gets `PROTOCOL_ERROR`
  * too.
  *
