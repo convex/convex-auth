@@ -317,51 +317,6 @@ export const markUserIdCreated = mutation({
 });
 
 /**
- * Performs an app-integrated user sign-in.
- *
- * Establishes a session and returns a token bundle upon success.
- *
- * Sign-in methods don't typically call this API directly, but instead use the
- * framework's `completeSignIn` helper. That function takes care of passing the
- * `onSignInHandle` app callback.
- *
- * The core doesn't check `userId`, so a wrong `userId` signs the caller in as
- * that user. Sign-in methods must pass only a user id they created or looked
- * up after verifying the identity.
- *
- * DANGER: This mints a session for any `userId`. The name says so because
- * app code must not call it: only the sign-in methods of this package do,
- * right after they verify the user.
- *
- * `componentPath` is the path of the component that authenticated the user, for
- * example `"authPassword"`. The session records it as its `component`.
- *
- * The JWT accessToken in the return value is signed by the deployment, with
- * `iss = ${CONVEX_CLOUD_URL}/components/auth`. The token and session lifetimes
- * are the app's configuration, which `setupConvexAuth` resolves and passes in.
- */
-export const _internal_dangerous_signIn = mutation({
-  args: {
-    claims: vAuthClaims,
-    componentPath: v.string(),
-    userId: v.string(),
-    onSignInHandle: v.optional(v.string()),
-    ...vTtlConfigFields,
-  },
-  returns: vTokenBundle,
-  handler: async (ctx, args): Promise<TokenBundle> => {
-    const ttl = validateTtlConfig(args);
-    const { claims, userId } = args;
-    if (userId === "") {
-      throw new Error("Cannot sign in: no user id was given.");
-    }
-    await recordCreatedUserId(ctx, userId);
-    await notifySignIn(ctx, claims, userId, args.onSignInHandle);
-    return await issueSession(ctx, userId, args.componentPath, ttl);
-  },
-});
-
-/**
  * Look up a live session by its id.
  *
  * Returns an object with the session's `userId` when the session row exists.

@@ -19,7 +19,6 @@ import {
 } from "../lib/types.ts";
 import { getAuthUserId } from "./userId.ts";
 import { resolveTtlConfig } from "../lib/ttl.ts";
-import { componentPathOf } from "../lib/componentPath.ts";
 
 /**
  * A type for a factory that returns a `RegisteredMutation` with a handler that
@@ -173,9 +172,11 @@ export type AuthCore<UsersTable extends string = string> = {
  * 1. verifies the user its own way (checking a password, say),
  * 2. looks the identity's app user up in its own component,
  * 3. for a new identity, calls `ctx.convexAuth.createUser` (which runs the
- *    app's `createUser`) and records the new user in its own component,
- * 4. calls `completeSignIn` to get a session. The app's `onSignIn` runs here,
- *    so it can read what the method recorded, on a first sign-in too.
+ *    app's `createUser`) and records the new user in its own component with
+ *    the new-user attestation that `createUser` returns,
+ * 4. calls `createSession` with the user attestation of its component to get
+ *    a session. The app's `onSignIn` runs here, so it can read what the
+ *    method recorded, on a first sign-in too.
  *
  * The core injects these helpers on `ctx.convexAuth`.
  *
@@ -359,25 +360,6 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
 
     // The helpers close over the live ctx.
     const makeHelpers = (ctx: GenericMutationCtx<GenericDataModel>) => ({
-      completeSignIn: async (args: {
-        userId: string;
-        profile: Profile;
-        authenticatedBy: object;
-      }): Promise<TokenBundle> => {
-        return await ctx.runMutation(
-          component.public._internal_dangerous_signIn,
-          {
-            claims: {
-              method: name,
-              profile: args.profile,
-            },
-            componentPath: componentPathOf(args.authenticatedBy),
-            userId: args.userId,
-            onSignInHandle: await onSignInHandle(),
-            ...ttl,
-          },
-        );
-      },
       createUser: async (args: {
         profile: Profile;
       }): Promise<{ userId: string; newUser: string }> => {

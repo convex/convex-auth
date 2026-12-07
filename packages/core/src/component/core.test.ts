@@ -53,7 +53,7 @@ const ISSUER =
   process.env.CONVEX_CLOUD_URL ?? "https://some-deployment.convex.cloud";
 const AUDIENCE = "convex-auth";
 const CREATE_USER_HANDLE = "testApp:createUser";
-/** The path of the component that authenticated the users of the tests. */
+/** The path of the component that attested the users of the tests. */
 const COMPONENT_PATH = "authPassword";
 const ON_SIGN_IN_HANDLE = "testApp:onSignIn";
 const THROWING_ON_SIGN_IN_HANDLE = "testApp:onSignInThatThrows";
@@ -80,8 +80,17 @@ function claims(overrides: Partial<AuthClaims> = {}): AuthClaims {
 function setup(options?: { transactionLimits?: boolean }) {
   const t = convexTest({ schema, modules, ...options });
   registerBatchWorker(t);
+  // Register the test signer of a sign-in method before the test runs a
+  // function: convex-test does not add a component that it registers later
+  // to a transaction that is open.
+  signers.set(t, registerAttestationSigner(t, COMPONENT_PATH));
   return t;
 }
+
+const signers = new WeakMap<
+  object,
+  ReturnType<typeof registerAttestationSigner>
+>();
 
 type ConvexTestApi = ReturnType<typeof setup>;
 
@@ -116,6 +125,18 @@ async function createUser(t: ConvexTestApi, c: AuthClaims) {
 }
 
 /**
+ * A user attestation for `userId`, from the test signer that stands for the
+ * component of a sign-in method (`COMPONENT_PATH`).
+ */
+async function attest(t: ConvexTestApi, userId: string) {
+  const signer = signers.get(t);
+  if (signer === undefined) {
+    throw new Error("Make the test instance with `setup`.");
+  }
+  return await signer.attest(USER_ATTESTATION, { userId });
+}
+
+/**
  * Establish a brand new identity and a session.
  *
  * This is like the path taken by auth methods that do new user sign-up, except
@@ -127,10 +148,9 @@ async function signUp(
   lifetimes: ReturnType<typeof ttl> = DEFAULT_TTL,
 ) {
   const userId = await createUser(t, c);
-  return await t.mutation(api.public._internal_dangerous_signIn, {
+  return await t.mutation(api.public.createSession, {
+    attestation: await attest(t, userId),
     claims: c,
-    componentPath: COMPONENT_PATH,
-    userId,
     onSignInHandle: ON_SIGN_IN_HANDLE,
     ...lifetimes,
   });
@@ -138,10 +158,9 @@ async function signUp(
 
 /** Sign a known identity back in, as an app that attached an `onSignIn` does. */
 async function signIn(t: ConvexTestApi, c: AuthClaims, userId: string) {
-  return await t.mutation(api.public._internal_dangerous_signIn, {
+  return await t.mutation(api.public.createSession, {
+    attestation: await attest(t, userId),
     claims: c,
-    componentPath: COMPONENT_PATH,
-    userId,
     onSignInHandle: ON_SIGN_IN_HANDLE,
     ...DEFAULT_TTL,
   });
@@ -279,7 +298,7 @@ describe("createUser", () => {
 
   test("refuses a user ID that signed in before", async () => {
     const t = setup();
-    const signer = registerAttestationSigner(t, "authPassword");
+    const signer = signers.get(t)!;
     await t.mutation(api.public.createSession, {
       attestation: await signer.attest(USER_ATTESTATION, {
         userId: "fixedUser",
@@ -310,7 +329,7 @@ describe("createSession", () => {
   test("creates a session for the attested user, and records the component that attested the user", async () => {
     testApp.resetUserCallbackCalls();
     const t = setup();
-    const signer = registerAttestationSigner(t, "authPassword");
+    const signer = signers.get(t)!;
     const tokens = await createSession(
       t,
       await signer.attest(USER_ATTESTATION, { userId: "user1" }),
@@ -364,7 +383,7 @@ describe("createSession", () => {
 
   test("an onSignIn that throws rolls back the session", async () => {
     const t = setup();
-    const signer = registerAttestationSigner(t, "authPassword");
+    const signer = signers.get(t)!;
     await expect(
       createSession(
         t,
@@ -412,7 +431,7 @@ describe("sessions and created user IDs", () => {
     expect(session).toMatchObject({ component: COMPONENT_PATH });
   });
 
-  test("createUser and signIn record the user ID once", async () => {
+  test("createUser and createSession record the user ID once", async () => {
     const t = setup();
     const userId = await createUser(t, claims());
     await signIn(t, claims(), userId);
@@ -532,10 +551,9 @@ describe("signIn", () => {
     testApp.resetUserCallbackCalls();
 
     // No `onSignInHandle` is what an app that left `onSignIn` out sends.
-    const bundle = await t.mutation(api.public._internal_dangerous_signIn, {
+    const bundle = await t.mutation(api.public.createSession, {
+      attestation: await attest(t, first.userId),
       claims: claims(),
-      componentPath: COMPONENT_PATH,
-      userId: first.userId,
       ...DEFAULT_TTL,
     });
 
@@ -548,10 +566,9 @@ describe("signIn", () => {
     const userId = await createUser(t, claims());
 
     await expect(
-      t.mutation(api.public._internal_dangerous_signIn, {
+      t.mutation(api.public.createSession, {
+        attestation: await attest(t, userId),
         claims: claims(),
-        componentPath: COMPONENT_PATH,
-        userId,
         onSignInHandle: THROWING_ON_SIGN_IN_HANDLE,
         ...DEFAULT_TTL,
       }),
@@ -560,14 +577,6 @@ describe("signIn", () => {
     // onSignIn runs before the session is minted, so none exists. When a
     // sign-in method creates the user and signs it in in one mutation, the
     // throw also rolls back the user it just created.
-    expect(await sessionCount(t)).toBe(0);
-  });
-
-  test("refuses an empty user id", async () => {
-    const t = setup();
-
-    // An empty string must never be accepted as a user id.
-    await expect(signIn(t, claims(), "")).rejects.toThrow(/no user id/i);
     expect(await sessionCount(t)).toBe(0);
   });
 });
@@ -1610,7 +1619,15 @@ describe("token lifetime configuration", () => {
     const lifetimes = ttl({ refreshInactivityTimeoutSeconds: 60 * 60 });
 
     const bundle = await signUp(t, claims(), lifetimes);
-    expect(bundle.refreshTokenExpiresAt).toBe(Date.now() + HOUR_MS);
+    // The sign-up commits several transactions (create the user, attest it,
+    // create the session), thus the session can be created up to a few
+    // milliseconds ahead of `Date.now()`. Count from its creation.
+    const [session] = await t.run(async (ctx) =>
+      ctx.db.query("sessions").collect(),
+    );
+    expect(bundle.refreshTokenExpiresAt).toBe(
+      Math.floor(session._creationTime) + HOUR_MS,
+    );
 
     // The rotated token gets the configured lifetime too, from the rotation.
     vi.advanceTimersByTime(10 * 60 * 1000);
@@ -1642,8 +1659,11 @@ describe("token lifetime configuration", () => {
     const [session] = await t.run(async (ctx) =>
       ctx.db.query("sessions").collect(),
     );
-    // Fresh, the inactivity timeout comes first.
-    expect(bundle.refreshTokenExpiresAt).toBe(Date.now() + 2 * HOUR_MS);
+    // Fresh, the inactivity timeout comes first. The sign-up commits several
+    // transactions, thus count from the creation of the session.
+    expect(bundle.refreshTokenExpiresAt).toBe(
+      Math.floor(session._creationTime) + 2 * HOUR_MS,
+    );
 
     // Two hours in, the max lifetime comes first.
     vi.advanceTimersByTime(2 * HOUR_MS - 60_000);
@@ -1661,10 +1681,9 @@ describe("token lifetime configuration", () => {
   test("rejects a configuration where the access TTL is not shorter than the inactivity timeout", async () => {
     const t = setup();
     await expect(
-      t.mutation(api.public._internal_dangerous_signIn, {
+      t.mutation(api.public.createSession, {
+        attestation: await attest(t, "user1"),
         claims: claims(),
-        componentPath: COMPONENT_PATH,
-        userId: "user1",
         ...DEFAULT_TTL,
         accessTokenTtlSeconds: 100,
         refreshInactivityTimeoutSeconds: 60, // shorter than the 100s access token
@@ -1675,10 +1694,9 @@ describe("token lifetime configuration", () => {
   test("rejects a configuration where the inactivity timeout is longer than the max lifetime", async () => {
     const t = setup();
     await expect(
-      t.mutation(api.public._internal_dangerous_signIn, {
+      t.mutation(api.public.createSession, {
+        attestation: await attest(t, "user1"),
         claims: claims(),
-        componentPath: COMPONENT_PATH,
-        userId: "user1",
         ...DEFAULT_TTL,
         refreshInactivityTimeoutSeconds: 2 * 60 * 60,
         sessionMaxLifetimeSeconds: 60 * 60,
