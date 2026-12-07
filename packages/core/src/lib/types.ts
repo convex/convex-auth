@@ -309,6 +309,35 @@ export type UserCallbacks<
  */
 export type BoundAuthHelpers<Profile> = {
   /**
+   * Create a new user with the app's `createUser` callback, without a
+   * session, and return its ID and a new-user attestation for it.
+   *
+   * Give `newUser` to the components that connect their data to the new user
+   * (for example `setPasswordForNewUser`). They return a user attestation,
+   * which {@link BoundAuthHelpers.createSession} exchanges for a session: in
+   * the same mutation, or later when the user must complete a step first (for
+   * example, an email validation). The app's `onSignIn` thus sees what the
+   * components recorded, on the first sign-in too.
+   *
+   * The core refuses a user ID that it already knows, thus `createUser` must
+   * create a new user. `profile` goes to `createUser` as it is.
+   */
+  createUser(args: {
+    profile: Profile;
+  }): Promise<{ userId: string; newUser: string }>;
+  /**
+   * Exchange a user attestation for a session.
+   *
+   * A component signs the attestation when it verifies the user, for example
+   * when it checks a password. The core runs the app's `onSignIn` callback, if
+   * one is attached, with `profile`, and returns the
+   * tokens a client needs to make authenticated calls.
+   */
+  createSession(args: {
+    attestation: string;
+    profile: Profile;
+  }): Promise<TokenBundle>;
+  /**
    * Exchange a verified identity for a session.
    *
    * Call this once the sign-in method has authenticated an identity its own
@@ -329,21 +358,6 @@ export type BoundAuthHelpers<Profile> = {
      */
     authenticatedBy: object;
   }): Promise<TokenBundle>;
-  /**
-   * Create the app user for a verified *new* identity, without a session.
-   *
-   * This calls the app's `createUser` callback, and `onSignIn` doesn't run. The
-   * sign-in method records the returned `userId` in its own component in the
-   * same mutation, then calls {@link BoundAuthHelpers.completeSignIn}: in that
-   * mutation too, or later when the user must complete a step first (for
-   * example, an email validation). The app's `onSignIn` thus sees what the
-   * method recorded, on the first sign-in too.
-   *
-   * The core doesn't track identities, so a repeated call creates another
-   * user. The sign-in method must look the identity up in its own component
-   * first, and call `completeSignIn` directly for a known one.
-   */
-  createUser(args: { profile: Profile }): Promise<{ userId: string }>;
   /**
    * Revokes every session of the signed-in user other than the current one
    * (the JWT's subject). Returns the number of active (non-expired)
