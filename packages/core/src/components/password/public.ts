@@ -1,4 +1,4 @@
-import { mutation, QueryCtx } from "./_generated/server.ts";
+import { mutation, MutationCtx, QueryCtx } from "./_generated/server.ts";
 import { Doc } from "./_generated/dataModel.ts";
 import { components } from "./_generated/api.ts";
 import { Infer, v } from "convex/values";
@@ -8,6 +8,7 @@ import {
   verifyPassword as verifyPasswordHash,
 } from "password-hash-wasm/argon2id";
 import { verifyPassword as verifyScryptHash } from "password-hash-wasm/scrypt";
+import { attestUser, verifyNewUser, verifyUser } from "../custom.ts";
 import {
   validatePasswordInputFormat,
   validateNewPassword,
@@ -47,11 +48,114 @@ const setPasswordResult = v.union(
 );
 type SetPasswordResult = Infer<typeof setPasswordResult>;
 
+const setPasswordForNewUserResult = v.union(
+  v.object({ success: v.literal(true), attestation: v.string() }),
+  v.object({ success: v.literal(false), userError: setPasswordUserError }),
+);
+type SetPasswordForNewUserResult = Infer<typeof setPasswordForNewUserResult>;
+
 /**
- * Set (or replace) a user's password.
+ * Set the password of a user that the core just created, and attest the
+ * user.
  *
- * This can be used both when creating a new user (will create a row),
- * or to update the password for an existing user (will update the existing row).
+ * `newUser` is the new-user attestation that the core's `createUser` returns.
+ * On success, the result has a user attestation, which the sign-in method
+ * exchanges for a session.
+ *
+ * `minimumLength` is the minimum length of the new password. Each caller must
+ * set it, so that the caller decides the minimum and does not get the minimum
+ * of the component by accident. The password methods give
+ * `DEFAULT_MIN_PASSWORD_LENGTH`.
+ *
+ * @throws If `newUser` is not a valid new-user attestation of the core, or if
+ * the user already has a password. Also if `minimumLength` is less than
+ * {@link MIN_PASSWORD_LENGTH} or more than `MAX_PASSWORD_LENGTH`.
+ */
+export const setPasswordForNewUser = mutation({
+  args: {
+    newUser: v.string(),
+    password: v.string(),
+    minimumLength: v.number(),
+  },
+  returns: setPasswordForNewUserResult,
+  handler: async (
+    ctx,
+    { newUser, password, minimumLength },
+  ): Promise<SetPasswordForNewUserResult> => {
+    const { userId } = await verifyNewUser(newUser);
+    const userError = validateNewPassword(password, minimumLength);
+    if (userError !== null) {
+      return { success: false, userError };
+    }
+    if ((await passwordByUserId(ctx, userId)) !== null) {
+      throw new Error(
+        `Invariant violation: the new user ${userId} already has a password.`,
+      );
+    }
+    const passwordHashPHC = await hashPassword(normalizePassword(password));
+    await ctx.db.insert("passwords", { userId, passwordHashPHC });
+    return {
+      success: true,
+      attestation: await attestUser(ctx, { verifiedUserId: userId }),
+    };
+  },
+});
+
+/**
+ * Write the password hash of a user: replace the password of a user that has
+ * one, or add one.
+ */
+async function storePassword(
+  ctx: MutationCtx,
+  userId: string,
+  password: string,
+): Promise<void> {
+  const passwordHashPHC = await hashPassword(normalizePassword(password));
+  const existing = await passwordByUserId(ctx, userId);
+  if (existing !== null) {
+    await ctx.db.patch("passwords", existing._id, { passwordHashPHC });
+  } else {
+    await ctx.db.insert("passwords", { userId, passwordHashPHC });
+  }
+}
+
+/**
+ * Set (or replace) the password of an existing user.
+ *
+ * `user` is a user attestation: a component verified the user just before
+ * (for example `verifyPassword` with the current password, or the email
+ * component with a password-recovery link).
+ *
+ * `minimumLength` is the minimum length of the new password. Each caller must
+ * set it, so that the caller decides the minimum and does not get the minimum
+ * of the component by accident. The password methods give
+ * `DEFAULT_MIN_PASSWORD_LENGTH`.
+ *
+ * @throws If `user` is not a valid user attestation. Also if `minimumLength`
+ * is less than {@link MIN_PASSWORD_LENGTH} or more than
+ * `MAX_PASSWORD_LENGTH`. These are errors of the caller, not of the user.
+ */
+export const setPassword = mutation({
+  args: { user: v.string(), password: v.string(), minimumLength: v.number() },
+  returns: setPasswordResult,
+  handler: async (
+    ctx,
+    { user, password, minimumLength },
+  ): Promise<SetPasswordResult> => {
+    const { userId } = await verifyUser(user);
+    const userError = validateNewPassword(password, minimumLength);
+    if (userError !== null) {
+      return { success: false, userError };
+    }
+    await storePassword(ctx, userId, password);
+    return { success: true };
+  },
+});
+
+/**
+ * Set (or replace) a user's password, with no proof of the user. Use
+ * {@link setPassword} instead, which takes a user attestation. This function
+ * will be removed.
  *
  * `minimumLength` is the minimum length of the new password. Each caller must
  * set it, so that the caller decides the minimum and does not get the minimum
@@ -77,27 +181,22 @@ export const _internal_dangerous_setPassword = mutation({
     if (userError !== null) {
       return { success: false, userError };
     }
-
-    const passwordHashPHC = await hashPassword(normalizePassword(password));
-    const existing = await passwordByUserId(ctx, userId);
-    if (existing !== null) {
-      await ctx.db.patch("passwords", existing._id, { passwordHashPHC });
-    } else {
-      await ctx.db.insert("passwords", { userId, passwordHashPHC });
-    }
-
+    await storePassword(ctx, userId, password);
     return { success: true };
   },
 });
 
 const verifyPasswordResult = v.union(
-  v.object({ success: v.literal(true) }),
+  v.object({ success: v.literal(true), attestation: v.string() }),
   v.object({ success: v.literal(false), userError: verifyPasswordUserError }),
 );
 type VerifyPasswordResult = Infer<typeof verifyPasswordResult>;
 
 /**
  * Verify a user's password.
+ *
+ * On success, the result has a user attestation for the user, which the
+ * sign-in method exchanges for a session, or gives to `setPassword`.
  *
  * This enforces a rate limit (see `rateLimiter` above).
  *
@@ -156,7 +255,10 @@ export const verifyPassword = mutation({
     if (!matches) {
       return { success: false, userError: { error: "INVALID_CREDENTIALS" } };
     }
-    return { success: true };
+    return {
+      success: true,
+      attestation: await attestUser(ctx, { verifiedUserId: userId }),
+    };
   },
 });
 
