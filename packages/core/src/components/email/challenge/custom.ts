@@ -2,8 +2,8 @@
 // controls an address, for a purpose that the application defines. Examples:
 // account recovery, a magic link, or a new verification before a dangerous
 // action. Completion writes nothing to the component, except through
-// `_internal_dangerous_completeForNewUser`, which records the address for a
-// user that the caller has just created.
+// `completeForNewUser`, which records the address for a user that the core
+// has just created.
 //
 // The `purpose` string is opaque to the component. The caller gives the same
 // string at start and at completion; a different string fails. Give each purpose a name that another library or flow does not
@@ -37,7 +37,7 @@ import {
   type ChallengeOfKind,
   type StartChallengeResult,
 } from "./common.ts";
-import { attestUser } from "../../custom.ts";
+import { attestUser, verifyNewUser } from "../../custom.ts";
 
 // The application's name for the flow. Opaque to the component.
 const vPurposeName = v.string();
@@ -251,17 +251,25 @@ export const complete = mutation({
 });
 
 const completeForNewUserResult = v.union(
-  v.object({ success: v.literal(true), email: v.string() }),
+  v.object({
+    success: v.literal(true),
+    email: v.string(),
+    // A user attestation for the new user, which now owns the address.
+    attestation: v.string(),
+  }),
   completeFreeAddressFailure,
 );
 type CompleteForNewUserResult = Infer<typeof completeForNewUserResult>;
 
 /**
  * Complete a `custom` challenge that `start` got no user for, and record the
- * address as the primary email address of `userId`, a user that the caller
- * has just created. A flow that makes the account only after the person
- * proves control of the address uses it (for example, a magic link that
- * signs a new person up).
+ * address as the primary email address of the new user. A flow that makes
+ * the account only after the person proves control of the address uses it
+ * (for example, a magic link that signs a new person up).
+ *
+ * `newUser` is the new-user attestation that the core's `createUser`
+ * returned in the same transaction. On success, the function returns a user
+ * attestation for that user.
  *
  * The caller calls `peek` first, in the same mutation. It creates the user
  * and calls this function only when `peek` gives `emailOwnerId: null`. Both
@@ -270,23 +278,15 @@ type CompleteForNewUserResult = Infer<typeof completeForNewUserResult>;
  * Fails with `EMAIL_TAKEN` when a user has verified the address. The claim
  * still deletes the row.
  *
- * Throws when `start` got a user, or when `userId` already has an email
+ * Throws when `newUser` is not a valid new-user attestation of the core.
+ * Throws when `start` got a user, or when the new user already has an email
  * address: both are application bugs.
- *
- * DANGER: this function records the address on `userId` with no further
- * check, thus a `userId` that is not a new user lets an attacker attach
- * their mailbox to the account of another user. Give only a user that the
- * same mutation has just created.
- *
- * TODO: with attestations, take `newUser` (the new-user attestation of the
- * core) instead of `userId`, like `challenge.signUp.start` does, and return
- * a user attestation for that user. The function then verifies itself that the
- * user is new, and loses its `_internal_dangerous_` prefix.
  */
-export const _internal_dangerous_completeForNewUser = mutation({
-  args: { ...vClaimArgs, purpose: vPurposeName, userId: v.string() },
+export const completeForNewUser = mutation({
+  args: { ...vClaimArgs, purpose: vPurposeName, newUser: v.string() },
   returns: completeForNewUserResult,
   handler: async (ctx, args): Promise<CompleteForNewUserResult> => {
+    const { userId } = await verifyNewUser(args.newUser);
     const claim = await claimChallenge(ctx, {
       emailCode: args.emailCode,
       browserSecret: args.browserSecret,
@@ -302,7 +302,7 @@ export const _internal_dangerous_completeForNewUser = mutation({
       return { success: false, userError: claim.failure.userError };
     }
     const { row } = claim;
-    if (await userHasEmail(ctx, args.userId)) {
+    if (await userHasEmail(ctx, userId)) {
       throw new Error(
         "Cannot complete the challenge for a new user: the user already " +
           "has an email address.",
@@ -316,9 +316,13 @@ export const _internal_dangerous_completeForNewUser = mutation({
     await ctx.db.insert("verifiedEmails", {
       email: row.email,
       normalizedEmail,
-      userId: args.userId,
+      userId,
       isPrimary: true,
     });
-    return { success: true, email: row.email };
+    return {
+      success: true,
+      email: row.email,
+      attestation: await attestUser(ctx, { verifiedUserId: userId }),
+    };
   },
 });

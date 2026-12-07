@@ -270,15 +270,14 @@ export function setupEmailMagicLink<UsersTable extends string>(
 
             if (peek.emailOwnerId === null) {
               // A new address: create the user with no session, let the
-              // email component record the address for it, then create the
-              // session.
-              const { userId } = await ctx.convexAuth.createUser({
+              // email component record the address for it and attest the
+              // user, then create the session from that attestation.
+              const { newUser } = await ctx.convexAuth.createUser({
                 profile: {},
               });
               const recorded = await ctx.runMutation(
-                component.challenge.custom
-                  ._internal_dangerous_completeForNewUser,
-                { ...claim, userId },
+                component.challenge.custom.completeForNewUser,
+                { ...claim, newUser },
               );
               if (!recorded.success) {
                 // Unexpected: `peek` passed above, in this same transaction.
@@ -289,10 +288,9 @@ export function setupEmailMagicLink<UsersTable extends string>(
                   { cause: recorded.userError },
                 );
               }
-              const tokens = await ctx.convexAuth.completeSignIn({
-                userId,
+              const tokens = await ctx.convexAuth.createSession({
+                attestation: recorded.attestation,
                 profile: {},
-                authenticatedBy: component,
               });
               return { status: "complete", tokens };
             }
@@ -301,14 +299,19 @@ export function setupEmailMagicLink<UsersTable extends string>(
               component.challenge.custom.complete,
               { ...claim, currentUserId: null },
             );
-            if (!complete.success || complete.emailOwnerId === null) {
+            if (
+              !complete.success ||
+              complete.emailOwnerId === null ||
+              typeof complete.attestation !== "string"
+            ) {
               // Unexpected: `peek` passed above, in this same transaction.
               throw new Error("Unexpected error when claiming the magic link");
             }
-            const tokens = await ctx.convexAuth.completeSignIn({
-              userId: complete.emailOwnerId,
+            // The email component attested the owner of the address, thus
+            // the core creates the session.
+            const tokens = await ctx.convexAuth.createSession({
+              attestation: complete.attestation,
               profile: {},
-              authenticatedBy: component,
             });
             return { status: "complete", tokens };
           },
