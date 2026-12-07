@@ -324,21 +324,17 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
     const onSignInHandle = async (): Promise<string | undefined> =>
       onSignIn === undefined ? undefined : await createFunctionHandle(onSignIn);
 
-    /**
-     * Revoke the given sessions (as `listSessions` lists them) and return how
-     * many were revoked.
-     */
+    /** Revoke the given sessions (as `listSessions` lists them). */
     const revokeListedSessions = async (
       ctx: GenericMutationCtx<GenericDataModel>,
       sessions: { sessionId: string }[],
-    ): Promise<number> => {
+    ): Promise<void> => {
       if (sessions.length === 0) {
-        return 0;
+        return;
       }
-      const revoked = await ctx.runMutation(component.public.revokeSessions, {
+      await ctx.runMutation(component.public.revokeSessions, {
         sessionIds: sessions.map(({ sessionId }) => sessionId),
       });
-      return revoked.length;
     };
 
     // The helpers close over the live ctx.
@@ -376,10 +372,10 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
           },
         );
       },
-      revokeOtherSessions: async (): Promise<number> => {
+      revokeOtherSessions: async (): Promise<void> => {
         const identity = await ctx.auth.getUserIdentity();
         if (identity === null) {
-          return 0;
+          return;
         }
         const currentSessionId = identity.subject;
         const session = await ctx.runQuery(component.public.getSession, {
@@ -387,21 +383,21 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
         });
         // A revoked current session can't sign out other sessions.
         if (session === null) {
-          return 0;
+          return;
         }
         const sessions = await ctx.runQuery(component.public.listSessions, {
           userId: session.userId,
         });
-        return await revokeListedSessions(
+        await revokeListedSessions(
           ctx,
           sessions.filter(({ sessionId }) => sessionId !== currentSessionId),
         );
       },
-      revokeAllSessions: async (userId: string): Promise<number> => {
+      revokeAllSessions: async (userId: string): Promise<void> => {
         const sessions = await ctx.runQuery(component.public.listSessions, {
           userId,
         });
-        return await revokeListedSessions(ctx, sessions);
+        await revokeListedSessions(ctx, sessions);
       },
     });
 
