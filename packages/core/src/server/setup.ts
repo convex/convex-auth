@@ -182,7 +182,7 @@ export type AuthCore<UsersTable extends string = string> = {
  * Token and session lifetimes are configurable here. The access-token TTL
  * defaults to 1m, and `sessionMaxLifetimeSeconds` to 30d.
  * `refreshInactivityTimeoutSeconds` defaults to the max lifetime and cannot
- * exceed it. The access-token TTL must be shorter than the inactivity timeout,
+ * exceed it. Neither may be shorter than 30 seconds. The access-token TTL must be shorter than the inactivity timeout,
  * and (since the client refreshes shortly before expiry) comfortably longer
  * than a few seconds.
  *
@@ -219,7 +219,8 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
    * How long in seconds a session may go without refreshing before it
    * expires.
    *
-   * Cannot exceed `sessionMaxLifetimeSeconds`.
+   * Cannot exceed `sessionMaxLifetimeSeconds`, and cannot be shorter than 30
+   * seconds.
    *
    * A connected client refreshes about once per access-token TTL, so this is
    * how long a client may stay away (closed, offline, asleep) and still
@@ -234,7 +235,8 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
   /**
    * How long in seconds a session may last.
    *
-   * Defaults to 30 days. Once it is reached, the user has to sign in again.
+   * Defaults to 30 days, and cannot be shorter than 30 seconds. Once it is
+   * reached, the user has to sign in again.
    *
    * A session expires at the sooner of this and its refresh inactivity timeout
    * (`refreshInactivityTimeoutSeconds`).
@@ -242,6 +244,10 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
    * Changes to this value apply to every session, including ones that already
    * exist: a session expires this long after it was created, under the value
    * configured when it is checked.
+   *
+   * The core also stores the value, for the background loop that deletes
+   * expired sessions. It picks up a changed value at the next sign-in or
+   * refresh after the deploy.
    */
   sessionMaxLifetimeSeconds?: number;
 }): AuthCore<UsersTable> {
