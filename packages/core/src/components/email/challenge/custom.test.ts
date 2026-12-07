@@ -14,6 +14,7 @@ import {
 import { api } from "../_generated/api.ts";
 import { rateLimiter } from "../helpers.ts";
 import {
+  newUserAttestation,
   seedEmail,
   seedChallenge,
   setup as setupComponent,
@@ -347,12 +348,11 @@ describe("challenge.custom.complete", () => {
   });
 });
 
-describe("challenge.custom._internal_dangerous_completeForNewUser", () => {
+describe("challenge.custom.completeForNewUser", () => {
   const args = {
     emailCode: "code1",
     browserSecret: "secret1",
     purpose: PURPOSE,
-    userId: "newUser",
   };
   const seed = (
     t: ReturnType<typeof setup>,
@@ -367,18 +367,28 @@ describe("challenge.custom._internal_dangerous_completeForNewUser", () => {
       emailCode: "code1",
       browserSecret: "secret1",
     });
-  const complete = (t: ReturnType<typeof setup>, overrides = {}) =>
-    t.mutation(api.challenge.custom._internal_dangerous_completeForNewUser, {
+  const complete = async (t: ReturnType<typeof setup>, overrides = {}) =>
+    t.mutation(api.challenge.custom.completeForNewUser, {
       ...args,
+      newUser: await newUserAttestation(t, "newUser"),
       ...overrides,
     });
 
-  test("records the address as the primary address of the user, and deletes the row", async () => {
+  test("records the address as the primary address of the user, attests the user, and deletes the row", async () => {
     const t = setup();
     await seed(t);
-    expect(await complete(t)).toEqual({
+    const result = await complete(t);
+    expect(result).toEqual({
       success: true,
       email: "Alice@Example.com",
+      attestation: expect.any(String),
+    });
+    if (!result.success) {
+      throw new Error("unreachable");
+    }
+    expect(decodeJwt(result.attestation)).toMatchObject({
+      aud: USER_ATTESTATION.audience,
+      userId: "newUser",
     });
     expect(
       await t.run((ctx) => ctx.db.query("verifiedEmails").collect()),
@@ -415,6 +425,15 @@ describe("challenge.custom._internal_dangerous_completeForNewUser", () => {
       success: false,
       userError: { error: "INCORRECT_CODE" },
     });
+    expect(await verifiedEmailRow(t, "alice@example.com")).toBeNull();
+  });
+
+  test("throws for a new-user attestation that is not valid, and records nothing", async () => {
+    const t = setup();
+    await seed(t);
+    await expect(
+      complete(t, { newUser: "not-an-attestation" }),
+    ).rejects.toThrow();
     expect(await verifiedEmailRow(t, "alice@example.com")).toBeNull();
   });
 
