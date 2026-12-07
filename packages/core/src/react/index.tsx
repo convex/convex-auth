@@ -34,11 +34,9 @@ import {
   useAuth,
 } from "./client.tsx";
 
-export type { AuthClient } from "../browser/sessionManager.ts";
 export type { TokenStorage } from "../browser/storage.ts";
 export type { ConvexAuthApi, TokenBundle } from "../lib/types.ts";
 export type { ConvexAuthActionsContextType } from "./client.tsx";
-export { useAuthClient } from "./client.tsx";
 
 /**
  * Replace your `ConvexProvider` with this to enable authentication.
