@@ -45,8 +45,8 @@ function stubTokenEndpoint(): { headers: Headers; body: URLSearchParams }[] {
   return tokenRequests;
 }
 
-/** Decode an HTTP Basic header back into its id and secret, still encoded. */
-function basicCredentials(headers: Headers): string {
+/** Decode an HTTP Basic header into "<id>:<secret>", each still form-urlencoded. */
+function decodedBasicHeader(headers: Headers): string {
   const header = headers.get("Authorization");
   expect(header).toMatch(/^Basic /);
   return atob(header!.slice("Basic ".length));
@@ -57,26 +57,28 @@ afterEach(() => {
 });
 
 describe("exchangeCode", () => {
-  test("sends the credentials in the body by default", async () => {
-    const [request] = await exchangeAndRecord(undefined);
+  test.each([undefined, "client_secret_post"] as const)(
+    "sends the credentials in the body for %s",
+    async (tokenEndpointAuthMethod) => {
+      const [request] = await exchangeAndRecord(tokenEndpointAuthMethod);
 
-    expect(request.headers.has("Authorization")).toBe(false);
-    expect(request.body.get("client_id")).toBe("test-client-id");
-    expect(request.body.get("client_secret")).toBe("test-client-secret");
-  });
-
-  test("sends the credentials in the body for client_secret_post", async () => {
-    const [request] = await exchangeAndRecord("client_secret_post");
-
-    expect(request.headers.has("Authorization")).toBe(false);
-    expect(request.body.get("client_id")).toBe("test-client-id");
-    expect(request.body.get("client_secret")).toBe("test-client-secret");
-  });
+      expect(request.headers.has("Authorization")).toBe(false);
+      // The same body, in the same order, as before the option existed.
+      expect([...request.body]).toEqual([
+        ["grant_type", "authorization_code"],
+        ["code", "auth-code-1"],
+        ["client_id", "test-client-id"],
+        ["client_secret", "test-client-secret"],
+        ["redirect_uri", "https://test.convex.site/oauth/test/callback"],
+        ["code_verifier", "verifier-1"],
+      ]);
+    },
+  );
 
   test("sends the credentials in a Basic header for client_secret_basic", async () => {
     const [request] = await exchangeAndRecord("client_secret_basic");
 
-    expect(basicCredentials(request.headers)).toBe(
+    expect(decodedBasicHeader(request.headers)).toBe(
       "test-client-id:test-client-secret",
     );
     expect(request.body.has("client_id")).toBe(false);
@@ -109,7 +111,7 @@ describe("exchangeCode", () => {
       tokenEndpointAuthMethod: "client_secret_basic",
     });
 
-    expect(basicCredentials(tokenRequests[0].headers)).toBe(
+    expect(decodedBasicHeader(tokenRequests[0].headers)).toBe(
       "id%3Awith+colon:s3cr%2Bt%2F%25%7E",
     );
   });
@@ -123,7 +125,7 @@ describe("exchangeCode", () => {
       tokenEndpointAuthMethod: "client_secret_basic",
     });
 
-    expect(basicCredentials(tokenRequests[0].headers)).toBe(
+    expect(decodedBasicHeader(tokenRequests[0].headers)).toBe(
       "Abc-123_x.y:Zz9-_.",
     );
   });
@@ -162,7 +164,7 @@ describe("runCallback", () => {
 
     const location = new URL(response.headers.get("Location")!);
     expect(location.searchParams.has(OAUTH_CODE_PARAM)).toBe(true);
-    expect(basicCredentials(tokenRequests[0].headers)).toBe(
+    expect(decodedBasicHeader(tokenRequests[0].headers)).toBe(
       "test-client-id:test-client-secret",
     );
     expect(tokenRequests[0].body.has("client_secret")).toBe(false);

@@ -125,8 +125,8 @@ export async function fetchRefusingRedirects(
  * `token_endpoint_auth_method`.
  *
  * - `client_secret_post` (the default) sends the credentials in the POST
- *   body. HTTP Basic has a form-urlencoding ambiguity many providers get
- *   wrong, so it is preferred wherever the provider accepts it.
+ *   body, which avoids the form-urlencoding ambiguity of HTTP Basic that many
+ *   providers get wrong.
  * - `client_secret_basic` sends them in an HTTP Basic `Authorization` header,
  *   for a provider whose token endpoint only accepts that.
  */
@@ -136,13 +136,20 @@ export type TokenEndpointAuthMethod =
 /**
  * Encode a client credential as `application/x-www-form-urlencoded`, which
  * RFC 6749 section 2.3.1 requires before the id and secret are joined for
- * HTTP Basic. Letters, digits and `*-._` pass through unchanged, so a
- * credential made only of those reads the same encoded or not, which is what
- * keeps this safe with a provider that skips decoding.
+ * HTTP Basic. Letters, digits and `*-._` pass through unchanged. The result
+ * is ASCII, so `btoa` cannot throw on it.
  */
 function formUrlEncode(value: string): string {
   // Serializing a pair with an empty name gives "=<encoded value>".
   return new URLSearchParams([["", value]]).toString().slice(1);
+}
+
+/** The HTTP Basic `Authorization` header for a client id and secret. */
+function clientSecretBasicHeader(
+  clientId: string,
+  clientSecret: string,
+): string {
+  return `Basic ${btoa(`${formUrlEncode(clientId)}:${formUrlEncode(clientSecret)}`)}`;
 }
 
 /**
@@ -165,15 +172,15 @@ export async function exchangeCode(args: {
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code: args.code,
+    ...(!useBasic && {
+      client_id: args.clientId,
+      client_secret: args.clientSecret,
+    }),
     // Must byte-match the redirect_uri from the authorization request, so
     // it comes off the authorization request rather than being rebuilt here.
     redirect_uri: args.callbackUrl,
     code_verifier: args.codeVerifier,
   });
-  if (!useBasic) {
-    body.set("client_id", args.clientId);
-    body.set("client_secret", args.clientSecret);
-  }
   const response = await fetchRefusingRedirects(args.tokenEndpoint, {
     method: "POST",
     headers: {
@@ -181,10 +188,10 @@ export async function exchangeCode(args: {
       // GitHub's token endpoint returns form-encoded output without this.
       Accept: "application/json",
       ...(useBasic && {
-        // The encoded credentials are ASCII, which is all btoa accepts.
-        Authorization: `Basic ${btoa(
-          `${formUrlEncode(args.clientId)}:${formUrlEncode(args.clientSecret)}`,
-        )}`,
+        Authorization: clientSecretBasicHeader(
+          args.clientId,
+          args.clientSecret,
+        ),
       }),
     },
     body,
