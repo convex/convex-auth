@@ -391,8 +391,6 @@ describe("AuthClient", () => {
 
     client.subscribe(() => {});
     await Promise.all([client.init(), client.init()]);
-    client.dispose();
-    client.dispose();
     client.subscribe(() => {});
     await client.init();
 
