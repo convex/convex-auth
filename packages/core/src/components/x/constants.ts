@@ -18,9 +18,9 @@ export const AUTHORIZATION_ENDPOINT = "https://x.com/i/oauth2/authorize";
 export const TOKEN_ENDPOINT = "https://api.x.com/2/oauth2/token";
 
 /**
- * X authenticates a confidential client (a "Web App") only with an HTTP Basic
- * header, and answers credentials in the body with "Missing valid
- * authorization header".
+ * X authenticates a confidential client ("Web app, automated app or bot")
+ * only with an HTTP Basic header, and answers credentials in the body with
+ * "Missing valid authorization header".
  */
 export const TOKEN_ENDPOINT_AUTH_METHOD: TokenEndpointAuthMethod =
   "client_secret_basic";

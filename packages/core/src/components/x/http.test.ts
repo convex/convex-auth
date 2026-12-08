@@ -150,8 +150,7 @@ describe("x callback", () => {
     const state = await startFlow(t);
     stubFetch({
       ...xRoutes(),
-      [USER_INFO_ENDPOINT]: () =>
-        jsonResponse({ title: "Unauthorized", status: 401 }, 401),
+      [USER_INFO_ENDPOINT]: () => jsonResponse({}, 401),
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
 

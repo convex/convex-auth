@@ -42,12 +42,9 @@ export const vXProfile = v.object({
    * otherwise, so many accounts have none.
    */
   email: v.optional(v.string()),
-  /**
-   * True when there is an email: X only returns one it has confirmed. Don't
-   * trust it alone for account linking.
-   */
+  /** True whenever there is an email, because X returns only a confirmed one. */
   emailVerified: v.boolean(),
-  /** The profile picture, at X's small default size. */
+  /** The `profile_image_url` X returns. */
   avatarUrl: v.optional(v.string()),
 });
 
@@ -62,10 +59,9 @@ export function normalizeXProfile(
     throw new Error("X userinfo response is missing the `user.data` entry");
   }
   // The response is untrusted JSON. A missing id must not become a shared
-  // account id, so the id has to be a string of decimal digits. A missing
-  // `username` needs no such check: it fails the profile validator instead
-  // of corrupting anything.
-  if (typeof user.id !== "string" || !/^[0-9]+$/.test(user.id)) {
+  // account id. A missing `username` needs no such check: it fails the
+  // profile validator instead of corrupting anything.
+  if (typeof user.id !== "string" || user.id === "") {
     throw new Error("X userinfo `user.data` entry is missing a valid id");
   }
   // `||` rather than `??`, so an empty value counts as no value.
@@ -109,9 +105,9 @@ export type XOptions = {
  * 1. Install the component in convex.config.ts under
  *    `httpPrefix: "/oauth/x"`, binding X's `CLIENT_ID` and
  *    `CLIENT_SECRET`.
- * 2. In the X Developer Console, set up the app's User authentication
- *    settings with the "Web App" type, and register
- *    `<site-url>/oauth/x/callback` as its callback URI.
+ * 2. In the app's Authentication settings in the X Developer Console, set
+ *    "Type of app" to "Web app, automated app or bot", and add
+ *    `<site-url>/oauth/x/callback` under "Callback URI / redirect URL".
  *
  * The `httpPrefix` alone determines the callback URL.
  */

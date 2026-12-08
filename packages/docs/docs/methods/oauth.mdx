@@ -12,9 +12,9 @@ The OAuth components and their sign-in methods (set up with `setupApple`,
 login via their existing Apple, Google, GitHub, Discord, or X accounts.
 
 The steps below will guide you through configuring Apple, Google, GitHub,
-Discord, and/or X login. In the end, your Convex deployment will host HTTP routes for
-handling the OAuth callbacks and redirect back to your application for handling
-the result.
+Discord, and/or X login. In the end, your Convex deployment will host HTTP
+routes for handling the OAuth callbacks and redirect back to your application
+for handling the result.
 
 :::info
 
@@ -505,28 +505,29 @@ Include an `App.tsx` like the following in your application:
 
 <Step title="Register the OAuth app">
 
-To allow users to login to your app via X (formerly Twitter), you'll need an
-app in the X Developer Console. The method asks X for the `tweet.read`,
-`users.read`, and `users.email` scopes: the first two are what reading the
-signed-in user requires, and the third adds their email.
+To allow users to login to your app via X (formerly Twitter), you'll need to
+register an app with X. The method asks X for the `tweet.read`, `users.read`,
+and `users.email` scopes. X requires the first two to read the signed-in user,
+so its consent screen mentions posts, but the method reads no posts. The third
+adds the user's email.
 
 :::info
 
 Create an app in the [X Developer Console](https://console.x.com) before
 proceeding.
 
-Open the app's Settings to reach its Authentication settings:
+:::
 
-- Under App permissions, Read is enough.
-- Turn on "Request email from users". X then requires the URLs of your terms
-  of service and privacy policy, in the fields further down.
-- Under Type of app, choose "Web app, automated app or bot", a confidential
-  client. The method always authenticates with a client secret, which a
-  native app does not have.
+In the app's Settings, under Authentication settings:
+
+- Set App permissions to Read.
+- Turn on "Request email from users", and fill in the Terms of Service and
+  Privacy Policy URLs it requires.
+- Set "Type of app" to "Web app, automated app or bot", a confidential client.
+  The method authenticates with a client secret, which a native app does not
+  have.
 - Add the callback URI under "Callback URI / redirect URL", and fill in the
   required Website URL.
-
-:::
 
 The callback URI will be based on your `CONVEX_SITE_URL`; something like
 `https://happy-animal-123.convex.site/oauth/x/callback`. You can get your actual `CONVEX_SITE_URL` with this command:
@@ -535,8 +536,8 @@ The callback URI will be based on your `CONVEX_SITE_URL`; something like
 npx convex env get CONVEX_SITE_URL
 ```
 
-X bills API access per use from your developer account's credits, and every
-sign-in reads the signed-in user once. Keep credits on the account.
+X API access is billed, and every sign-in reads the signed-in user once. Keep
+credits on your developer account.
 
 </Step>
 
@@ -576,8 +577,10 @@ Write a `createUser` mutation that creates a row in your `users` table and
 returns its id. The method calls it the first time it sees an account.
 
 Many X accounts have no email, or none that X has confirmed, so
-`profile.email` is often missing. The account is identified by `profile.id`,
-X's numeric user id; `profile.username` is the handle, which users can change.
+`profile.email` is often missing. X returns only a confirmed email, so
+`profile.emailVerified` is `true` whenever there is one. The account is
+identified by `profile.id`, X's user id; `profile.username` is the handle,
+which users can change.
 
 ```ts file="examples/react-x/convex/users.ts" title="convex/users.ts"
 ```

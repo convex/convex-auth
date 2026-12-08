@@ -123,12 +123,10 @@ describe("normalizeXProfile", () => {
     );
   });
 
-  test("throws when the id is not a string of digits", () => {
-    for (const id of ["", "abc", "12a", "-1", " 1"]) {
-      expect(() => normalize({ id, username: "nelly" })).toThrow(
-        /missing a valid id/,
-      );
-    }
+  test("throws when the id is empty", () => {
+    expect(() => normalize({ id: "", username: "nelly" })).toThrow(
+      /missing a valid id/,
+    );
   });
 
   test("produces a profile that passes vXProfile", async () => {
