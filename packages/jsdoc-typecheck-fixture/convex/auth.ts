@@ -7,6 +7,7 @@ import { setupGithub } from "@convex-dev/auth/methods/github/server";
 import { setupGoogle } from "@convex-dev/auth/methods/google/server";
 import { setupUsernamePasskey } from "@convex-dev/auth/methods/username-passkey/server";
 import { setupUsernamePassword } from "@convex-dev/auth/methods/username-password/server";
+import { setupX } from "@convex-dev/auth/methods/x/server";
 import { components, internal } from "./_generated/api";
 import { env } from "./_generated/server";
 
@@ -112,3 +113,8 @@ export const { startSignInWithDiscord, completeSignInWithDiscord } =
     component: components.authDiscord,
     allowedRedirectOrigins,
   }).attachUserCallbacks({ createUser: internal.users.createUserDiscord });
+
+export const { startSignInWithX, completeSignInWithX } = setupX(auth, {
+  component: components.authX,
+  allowedRedirectOrigins,
+}).attachUserCallbacks({ createUser: internal.users.createUserX });
