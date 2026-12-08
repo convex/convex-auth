@@ -402,7 +402,14 @@ export class AuthClient {
   /** Returns the session load's promise, and attaches the storage listener. */
   #start(): Promise<void> {
     this.#attachStorageListener();
-    this.#firstLoad ??= this.#load();
+    if (this.#firstLoad === null) {
+      // The load runs the onInit callbacks before it returns its promise. So
+      // this sets the promise first, and a callback that starts the client
+      // gets this load instead of starting another one.
+      let follow!: (load: Promise<void>) => void;
+      this.#firstLoad = new Promise<void>((resolve) => (follow = resolve));
+      follow(this.#load());
+    }
     return this.#firstLoad;
   }
 

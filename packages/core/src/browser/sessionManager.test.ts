@@ -646,6 +646,27 @@ describe("AuthClient ambient sign-ins", () => {
     expect(onInit).toHaveBeenCalledTimes(1);
   });
 
+  test("an onInit callback that starts the client gets the same load", async () => {
+    const onInit = vi.fn();
+    const { client } = makeClientWithSignIns([
+      {
+        id: "probe",
+        setup: ({ client }) => ({
+          onInit: () => {
+            onInit();
+            client.subscribe(() => {});
+            void client.init();
+          },
+        }),
+      },
+    ]);
+
+    await client.init();
+
+    expect(onInit).toHaveBeenCalledTimes(1);
+    expect(client.getSnapshot().isLoading).toBe(false);
+  });
+
   test("a withSignInPending call in onInit holds loading past the session load", async () => {
     // What every ambient sign-in does: onInit starts a sign-in whose network
     // call has not finished by the time init finishes loading the session.
