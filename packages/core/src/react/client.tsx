@@ -13,6 +13,7 @@ import {
 import type { AuthSignInApi } from "../browser/ambientSignInClient.ts";
 import {
   INITIAL_AUTH_STATE,
+  sessionIdOf,
   type AuthClient,
 } from "../browser/sessionManager.ts";
 import type {
@@ -166,9 +167,14 @@ export function AuthProvider({
     return () => authClient.dispose();
   }, [authClient]);
 
+  // A new session gets a new function, because ConvexProviderWithAuth sets
+  // the auth of the Convex client again only when this function or
+  // isAuthenticated changes. A refresh keeps the session, so it keeps the
+  // function.
+  const sessionId = state.token === null ? null : sessionIdOf(state.token);
   const fetchAccessToken = useCallback(
     (args: { forceRefreshToken: boolean }) => authClient.fetchAccessToken(args),
-    [authClient],
+    [authClient, sessionId],
   );
 
   const authState = useMemo(
