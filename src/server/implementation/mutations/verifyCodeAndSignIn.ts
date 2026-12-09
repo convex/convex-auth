@@ -41,6 +41,15 @@ export async function verifyCodeAndSignInImpl(
     generateTokens: args.generateTokens,
     allowExtraProviders: args.allowExtraProviders,
   });
+  if (
+    (["code", "email", "phone"] as const).some(
+      (key) =>
+        args.params[key] !== undefined && typeof args.params[key] !== "string",
+    )
+  ) {
+    logWithLevel(LOG_LEVELS.INFO, "Invalid sign-in parameters");
+    return null;
+  }
   const { generateTokens, provider, allowExtraProviders } = args;
   const identifier: string | undefined =
     args.accountId !== undefined
