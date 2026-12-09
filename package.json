@@ -1,6 +1,6 @@
 {
   "name": "@convex-dev/auth",
-  "version": "0.0.99",
+  "version": "0.0.100",
   "description": "Authentication for Convex",
   "keywords": [
     "authentication",
