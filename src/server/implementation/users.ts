@@ -82,6 +82,7 @@ async function defaultCreateOrUpdateUser(
     args.shouldLinkViaPhone || phoneVerified || provider.type === "phone";
 
   let userId = existingUserId;
+  let linkedWithoutVerification = false;
   if (existingUserId === null) {
     const existingUserWithVerifiedEmailId =
       typeof profile.email === "string" && shouldLinkViaEmail
@@ -109,12 +110,14 @@ async function defaultCreateOrUpdateUser(
         `Found existing email verified user, linking: ${existingUserWithVerifiedEmailId}`,
       );
       userId = existingUserWithVerifiedEmailId;
+      linkedWithoutVerification = !emailVerified;
     } else if (existingUserWithVerifiedPhoneId !== null) {
       logWithLevel(
         LOG_LEVELS.DEBUG,
         `Found existing phone verified user, linking: ${existingUserWithVerifiedPhoneId}`,
       );
       userId = existingUserWithVerifiedPhoneId;
+      linkedWithoutVerification = !phoneVerified;
     } else {
       logWithLevel(
         LOG_LEVELS.DEBUG,
@@ -129,7 +132,7 @@ async function defaultCreateOrUpdateUser(
     ...profile,
   };
   const existingOrLinkedUserId = userId;
-  if (userId !== null) {
+  if (userId !== null && !linkedWithoutVerification) {
     try {
       await ctx.db.patch(userId, userData);
     } catch (error) {
@@ -140,7 +143,7 @@ async function defaultCreateOrUpdateUser(
           `${(error as Error).message}`,
       );
     }
-  } else {
+  } else if (userId === null) {
     userId = await ctx.db.insert("users", userData);
   }
   const afterUserCreatedOrUpdated = config.callbacks?.afterUserCreatedOrUpdated;
