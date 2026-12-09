@@ -483,7 +483,7 @@ describe("AuthClient ambient sign-ins", () => {
     expect(client.signInApi).toBe(SIGN_IN_API);
   });
 
-  test("setups receive the signInApi option over the sign-in API of ambientSignIns", () => {
+  test("setups receive the signInApi option instead of the sign-in API of ambientSignIns", () => {
     const signInApi = {
       mutation: vi.fn(),
       action: vi.fn(),

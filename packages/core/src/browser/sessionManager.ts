@@ -47,7 +47,9 @@ export interface SsrAuthApi {
 interface AuthClientConfigBase {
   /**
    * The API for calling the sign-in functions of the sign-in methods.
-   * Defaults to `ambientSignIns.signInApi`.
+   * Defaults to `ambientSignIns.signInApi`. Pass it when the config has no
+   * `ambientSignIns` option. If both are undefined, every call through
+   * {@link AuthClient.signInApi} throws.
    */
   signInApi?: AuthSignInApi;
   /** Where tokens are persisted. */
