@@ -42,7 +42,13 @@ export async function verifyCodeAndSignInImpl(
     allowExtraProviders: args.allowExtraProviders,
   });
   const { generateTokens, provider, allowExtraProviders } = args;
-  const identifier = args.params.email ?? args.params.phone;
+  const identifier: string | undefined =
+    args.accountId !== undefined
+      ? // One-argument `db.get`: v1 supports `convex` versions without `db.get(table, id)`.
+        // Safe: the args validator requires `v.id("authAccounts")`, and
+        // `verifyCodeOnly` rejects codes of any other account.
+        (await ctx.db.get(args.accountId))?.providerAccountId
+      : args.params.email ?? args.params.phone;
   if (identifier !== undefined) {
     if (await isSignInRateLimited(ctx, identifier, config)) {
       // Rate limit tripped. Expected protective behavior, but worth surfacing as a
