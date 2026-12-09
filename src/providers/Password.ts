@@ -167,6 +167,11 @@ export function Password<DataModel extends GenericDataModel>(
         if (!config.reset) {
           throw new Error(`Password reset is not enabled for ${provider}`);
         }
+        if (params.code !== undefined) {
+          throw new Error(
+            "Use the `reset-verification` flow to submit a reset code",
+          );
+        }
         const { account } = await retrieveAccount(ctx, {
           provider,
           account: { id: email },
@@ -213,6 +218,9 @@ export function Password<DataModel extends GenericDataModel>(
           provider,
           account: { id: email },
         });
+        if (account.emailVerified) {
+          throw new Error("Email is already verified");
+        }
         return await signInViaProvider(ctx, config.verify, {
           accountId: account._id,
           params,
