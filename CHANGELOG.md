@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.100
+
+- Security fix for
+  [GHSA-jrf4-9rqv-jq54](https://github.com/convex/convex-auth/security/advisories/GHSA-jrf4-9rqv-jq54)
+  (_Account takeover through verification codes_)
+- Security fix for
+  [GHSA-m367-7cq4-92jj](https://github.com/convex/convex-auth/security/advisories/GHSA-m367-7cq4-92jj)
+  (_Unauthorized modification of user fields set by `profile` in the `Password`
+  provider_)
+- Security fix for
+  [GHSA-2rvq-qw9x-f762](https://github.com/convex/convex-auth/security/advisories/GHSA-2rvq-qw9x-f762)
+  (_Account takeover through Password email codes when `profile` changes the
+  email_)
+- Behavior change: in some cases where a new account is linked to an existing
+  user, the account's `profile` is no longer written to that user. To save these
+  fields, call a mutation after sign-in.
+- The `email-verification` flow now throws an error if a client tries to start
+  it for a user that is already verified. This fix avoids an issue where
+  unnecessary email validation emails could be sent.
+
 ## 0.0.99
 
 - Security fix for
