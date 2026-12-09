@@ -432,7 +432,12 @@ export class AuthClient {
   #start(): Promise<void> {
     const attached = this.#attachStorageListener();
     if (this.#firstLoad === null) {
-      this.#firstLoad = this.#load();
+      // The load runs the onInit callbacks before it returns its promise. So
+      // this sets the promise first, and a callback that starts the client
+      // gets this load instead of starting another one.
+      let follow!: (load: Promise<void>) => void;
+      this.#firstLoad = new Promise<void>((resolve) => (follow = resolve));
+      follow(this.#load());
     } else if (attached) {
       // Other tabs may have changed the tokens while the listener was
       // detached. The caller of the load reports a failed load.
