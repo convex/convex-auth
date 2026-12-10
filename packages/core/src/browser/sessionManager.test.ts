@@ -244,6 +244,44 @@ describe("AuthClient", () => {
     });
   });
 
+  test("signOut revokes both sessions if storage holds a different one", async () => {
+    const signOut = vi.fn(async (_refreshToken: string) => {});
+    const storage = new InMemoryStorage();
+    const { client } = makeClient({ signOut }, storage);
+    await client.init();
+    await client.setSession(bundle(1));
+    // Another tab signed in, and this client has not read the change.
+    storage.setItem(`${JWT_STORAGE_KEY}_${SUFFIX}`, "access-2");
+    storage.setItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`, "refresh-2");
+
+    await client.signOut();
+
+    expect(signOut.mock.calls).toEqual([["refresh-2"], ["refresh-1"]]);
+    expect(
+      storage.getItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`),
+    ).toBeNull();
+    expect(client.getSnapshot()).toMatchObject({
+      isAuthenticated: false,
+      token: null,
+    });
+  });
+
+  test("signOut revokes the client's session if revoking the stored one fails", async () => {
+    const signOut = vi.fn(async (refreshToken: string) => {
+      if (refreshToken === "refresh-2") throw new Error("network");
+    });
+    const storage = new InMemoryStorage();
+    const { client } = makeClient({ signOut }, storage);
+    await client.init();
+    await client.setSession(bundle(1));
+    storage.setItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`, "refresh-2");
+
+    await client.signOut();
+
+    expect(signOut.mock.calls).toEqual([["refresh-2"], ["refresh-1"]]);
+    expect(client.getSnapshot().isAuthenticated).toBe(false);
+  });
+
   test("syncs sign-out from another tab via storage events", async () => {
     const listeners: Array<(event: StorageEvent) => void> = [];
     const storage = new InMemoryStorage();
