@@ -27,11 +27,17 @@ const API = {
 };
 
 /**
- * A real Convex client against a fake deployment URL. Nothing here
- * authenticates or subscribes, so it never opens a connection.
+ * A WebSocket that never connects. Convex opens a socket when a test signs in.
+ * A real one would connect to the network, and in jsdom a socket that opens
+ * throws an uncaught error that fails the run.
  */
+class OfflineWebSocket {}
+
+/** A real Convex client against a fake deployment URL. It never connects. */
 function makeConvexClient() {
-  return new ConvexReactClient("https://happy-animal-123.convex.cloud");
+  return new ConvexReactClient("https://happy-animal-123.convex.cloud", {
+    webSocketConstructor: OfflineWebSocket as unknown as typeof WebSocket,
+  });
 }
 
 // Matches NamespacedStorage's `replace(/[^a-zA-Z0-9]/g, "")`.
