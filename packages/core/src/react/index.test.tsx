@@ -212,7 +212,7 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     expect(tokens.at(-1)).toBeNull();
   });
 
-  test("the Convex auth is set again for a new session, not for a refresh", async () => {
+  test("setAuth is called again for a new session, not for a refresh", async () => {
     const storage = new InMemoryStorage();
     storage.setItem(JWT_KEY, jwt("session-1"));
     storage.setItem(REFRESH_KEY, "refresh-1");
@@ -248,7 +248,7 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     await waitFor(() => expect(authTokens.at(-1)).toBe(jwt("session-2")));
   });
 
-  test("a provider that <Activity> shows again sets the Convex auth for the session that another tab stored", async () => {
+  test("a provider that <Activity> shows again gives Convex the token of the session that another tab stored", async () => {
     const storage = new InMemoryStorage();
     storage.setItem(JWT_KEY, jwt("session-1"));
     storage.setItem(REFRESH_KEY, "refresh-1");
