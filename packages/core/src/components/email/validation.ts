@@ -5,7 +5,7 @@
  * @module
  */
 
-import { Infer, v } from "convex/values";
+import { type Infer, v } from "convex/values";
 
 // The component applies only loose format rules: it rejects strings that can
 // not be a deliverable address (or that the email sender rejects), and

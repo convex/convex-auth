@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import type { TestConvex } from "convex-test";
 import type { GenericMutationCtx, AnyDataModel } from "convex/server";
 import {
@@ -42,9 +43,7 @@ export async function stubEmailSender(
   type StubApi = {
     lib: { sendEmail: FunctionReference<"mutation", "internal"> };
   };
-  const stub = (componentsGeneric() as unknown as Record<string, StubApi>)[
-    name
-  ];
+  const stub = componentsGeneric()[name] as unknown as StubApi;
   const sendEmailHandle = await t.run(
     async () => await createFunctionHandle(stub.lib.sendEmail),
   );
@@ -85,13 +84,16 @@ export function sentEmails(
   };
   return testApi.runInComponent(name, async (ctx) => {
     const rows = await ctx.db.query("emails").collect();
-    return rows.map((row) => ({
-      from: row.from as string,
-      to: row.to as string[],
-      subject: row.subject as string | undefined,
-      html: row.html as string | undefined,
-      text: row.text as string | undefined,
-    }));
+    return rows.map((row) => {
+      const email: SentEmail = {
+        from: row.from as string,
+        to: row.to as string[],
+      };
+      if (row.subject !== undefined) email.subject = row.subject as string;
+      if (row.html !== undefined) email.html = row.html as string;
+      if (row.text !== undefined) email.text = row.text as string;
+      return email;
+    });
   });
 }
 export default {
