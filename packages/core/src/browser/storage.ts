@@ -50,6 +50,9 @@ export class InMemoryStorage implements TokenStorage {
   }
 }
 
+/** The key that {@link defaultStorage} writes to check that storage works. */
+const STORAGE_TEST_KEY = "__convexAuthStorageTest";
+
 let warnedAboutInMemoryFallback = false;
 
 /** Exposed for tests; the warning is otherwise once per process. */
@@ -64,7 +67,26 @@ export function resetInMemoryFallbackWarning(): void {
  */
 export function defaultStorage(): TokenStorage {
   if (typeof window !== "undefined") {
-    if (window.localStorage) return window.localStorage;
+    try {
+      // If the browser blocks site data, reading this property throws.
+      const storage = window.localStorage;
+      if (storage) {
+        // The storage can still refuse a write, like when it is full.
+        storage.setItem(STORAGE_TEST_KEY, "1");
+        storage.removeItem(STORAGE_TEST_KEY);
+        return storage;
+      }
+    } catch {
+      if (!warnedAboutInMemoryFallback) {
+        warnedAboutInMemoryFallback = true;
+        console.warn(
+          "[convex-auth] This browser does not let the page use " +
+            "`localStorage`, so the session is being kept in memory and " +
+            "will not survive a page reload.",
+        );
+      }
+      return new InMemoryStorage();
+    }
     // React Native has a window with no `localStorage`. Warn once here that
     // in-memory storage will be used until another storage implementation is
     // supplied.

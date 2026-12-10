@@ -45,6 +45,37 @@ describe("defaultStorage", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  test("falls back to memory if reading localStorage throws", () => {
+    // A browser that blocks site data throws a SecurityError here.
+    setWindow({
+      get localStorage(): Storage {
+        throw new DOMException("Access is denied.", "SecurityError");
+      },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(defaultStorage()).toBeInstanceOf(InMemoryStorage);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/browser/);
+
+    defaultStorage();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test("falls back to memory if localStorage refuses a write", () => {
+    const localStorage = new InMemoryStorage();
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota is full.", "QuotaExceededError");
+    });
+    setWindow({ localStorage });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const storage = defaultStorage();
+    expect(storage).toBeInstanceOf(InMemoryStorage);
+    expect(storage).not.toBe(localStorage);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   test("falls back to memory silently on a server", () => {
     delete (globalThis as { window?: unknown }).window;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
