@@ -444,6 +444,7 @@ export class AuthClient {
       this.#firstLoad
         .then(
           () => this.#reread(),
+          // Keeps a failed first load out of the catch below.
           () => {},
         )
         .catch((error) => {
