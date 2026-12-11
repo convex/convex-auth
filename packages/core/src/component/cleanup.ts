@@ -65,48 +65,92 @@ function workerResult(
 const MAX_SLEEP_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Make sure that both background cleanup loops run.
+ * Make sure that both background cleanup loops will erase the session that
+ * the caller is about to create, and the sessions that changed lifetimes
+ * expire.
  *
- * Call this function after a session starts, and after the stored lifetimes
- * change. Pass the lifetimes that are stored now, and whether the stored
+ * Call this function before a new session and its first refresh token are
+ * inserted, and after the stored lifetimes change. Pass whether the stored
  * lifetimes just changed.
  *
- * When the lifetimes haven't changed, each loop will run again the sooner of
- * its next scheduled wakeup or the expiration time of the current session
- * under that loop's lifetime.
+ * Each loop sleeps until the oldest row it watches expires (or for at most
+ * `MAX_SLEEP_MS`). A new row with unchanged lifetimes expires after every row
+ * already there, thus the loop's wakeup is still the right one and this
+ * function leaves the loop alone. It wakes a loop only when:
  *
- * If the lifetimes have changed, the loops will be scheduled to run
- * immediately so they expire sessions that might currently be older than
- * the new lifetimes.
+ *  * the lifetimes changed, so rows may have expired already, or may expire
+ *    sooner than the loop planned;
+ *  * the loop watches no row, so it may be fully idle, with nothing to wake
+ *    it for the new one;
+ *  * the loop was never created (no ping ever reached it).
+ *
+ * A woken loop runs right away, finds what to erase or how long to sleep,
+ * and sleeps again.
  */
 export async function scheduleSessionCleanup(
   ctx: MutationCtx,
-  opts: {
-    refreshInactivityTimeoutSeconds: number;
-    sessionMaxLifetimeSeconds: number;
-    lifetimesChanged: boolean;
-  },
+  opts: { lifetimesChanged: boolean },
 ) {
-  await ping(ctx, components.batchWorker, {
-    name: INACTIVITY_WORKER_NAME,
-    workQuery: internal.cleanup.getExpiredTokens,
-    workerMutation: internal.cleanup.deleteExpiredTokens,
-    config: {
-      debounceMs: opts.lifetimesChanged
-        ? 0
-        : opts.refreshInactivityTimeoutSeconds * 1000,
-    },
+  if (opts.lifetimesChanged || (await mustWake(ctx, INACTIVITY_WORKER_NAME))) {
+    await ping(ctx, components.batchWorker, {
+      name: INACTIVITY_WORKER_NAME,
+      workQuery: internal.cleanup.getExpiredTokens,
+      workerMutation: internal.cleanup.deleteExpiredTokens,
+      config: LOOP_CONFIG,
+    });
+  }
+  if (
+    opts.lifetimesChanged ||
+    (await mustWake(ctx, MAX_LIFETIME_WORKER_NAME))
+  ) {
+    await ping(ctx, components.batchWorker, {
+      name: MAX_LIFETIME_WORKER_NAME,
+      workQuery: internal.cleanup.getSessionsPastMaxLifetime,
+      workerMutation: internal.cleanup.deleteSessionsPastMaxLifetime,
+      config: LOOP_CONFIG,
+    });
+  }
+}
+
+// A ping runs the loop right away. Passed explicitly, not left out, because
+// the batch worker keeps the stored config when a ping passes none, and an
+// earlier version of this module stored the lifetimes here.
+const LOOP_CONFIG = { debounceMs: 0 };
+
+/**
+ * Whether a loop can't be trusted to wake up for a new row in time: it was
+ * never created, or it watches no row.
+ *
+ * The scan starts at the loop's cursor, as the loop's own does, so it skips
+ * the rows that the loop erased. It reads up to the oldest row, thus it
+ * conflicts only with the loop erasing that row.
+ */
+async function mustWake(
+  ctx: MutationCtx,
+  name: typeof INACTIVITY_WORKER_NAME | typeof MAX_LIFETIME_WORKER_NAME,
+): Promise<boolean> {
+  const status = await ctx.runQuery(components.batchWorker.lib.status, {
+    name,
   });
-  await ping(ctx, components.batchWorker, {
-    name: MAX_LIFETIME_WORKER_NAME,
-    workQuery: internal.cleanup.getSessionsPastMaxLifetime,
-    workerMutation: internal.cleanup.deleteSessionsPastMaxLifetime,
-    config: {
-      debounceMs: opts.lifetimesChanged
-        ? 0
-        : opts.sessionMaxLifetimeSeconds * 1000,
-    },
-  });
+  if (status === null) return true;
+  const cursor: number =
+    (await ctx.runQuery(components.batchWorker.lib.getCursor, { name })) ?? 0;
+  const watched =
+    name === INACTIVITY_WORKER_NAME
+      ? await ctx.db
+          .query("refreshTokens")
+          .withIndex("by_state", (q) =>
+            q
+              .eq("state", "issued")
+              .eq("retiredAt", undefined)
+              .gte("_creationTime", cursor),
+          )
+          .first()
+      : await ctx.db
+          .query("sessions")
+          .withIndex("by_creation_time", (q) => q.gte("_creationTime", cursor))
+          .first();
+  return watched === null;
 }
 
 // --- The inactivity loop ---------------------------------------------------
@@ -166,7 +210,8 @@ export const getExpiredTokens = internalQuery({
       };
     }
     // Nothing to erase now. Idle the loop until the oldest token is ready to
-    // expire, or `MAX_SLEEP_MS`.
+    // expire, or `MAX_SLEEP_MS`. With no cooldown: no new row can expire
+    // before the timeout, thus polling for one would find nothing.
     const oldest = await ctx.db
       .query("refreshTokens")
       .withIndex("by_state", (q) =>
@@ -177,10 +222,11 @@ export const getExpiredTokens = internalQuery({
       )
       .first();
     if (oldest === null) {
-      return { kind: "idle" as const };
+      return { kind: "idle" as const, cooldownMs: 0 };
     }
     return {
       kind: "idle" as const,
+      cooldownMs: 0,
       timeoutMs: Math.min(
         MAX_SLEEP_MS,
         Math.max(
@@ -296,7 +342,7 @@ export const getSessionsPastMaxLifetime = internalQuery({
       };
     }
     // Nothing to erase now. Idle the loop until the oldest session is ready to
-    // expire, or `MAX_SLEEP_MS`.
+    // expire, or `MAX_SLEEP_MS`. No cooldown, as in `getExpiredTokens`.
     const oldest = await ctx.db
       .query("sessions")
       .withIndex("by_creation_time", (q) =>
@@ -304,10 +350,11 @@ export const getSessionsPastMaxLifetime = internalQuery({
       )
       .first();
     if (oldest === null) {
-      return { kind: "idle" as const };
+      return { kind: "idle" as const, cooldownMs: 0 };
     }
     return {
       kind: "idle" as const,
+      cooldownMs: 0,
       timeoutMs: Math.min(
         MAX_SLEEP_MS,
         Math.max(
