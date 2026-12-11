@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { useConvexAuth, useQuery } from "convex/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
+import { useConvex, useConvexAuth } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -15,13 +21,13 @@ import { AuthProvider, SessionWatcher, useAuth } from "./client.tsx";
 import { stubSignInApi } from "./testSignInApi.ts";
 import { useAuthActions, useAuthToken } from "./index.tsx";
 
-// `SessionWatcher` subscribes through convex/react's `useQuery` and gates on
-// its `useConvexAuth`, which need a live Convex client; the suite stubs just
-// those hooks (everything else stays real) and scripts the server's answers
-// per test.
+// `SessionWatcher` subscribes through convex/react's `useConvex().watchQuery`
+// and gates on `useConvexAuth`, which need a live Convex client; the suite
+// stubs just those hooks (everything else stays real) and scripts the server's
+// answers per test.
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
-  useQuery: vi.fn(),
+  useConvex: vi.fn(),
   useConvexAuth: vi.fn(),
 }));
 
@@ -225,31 +231,58 @@ describe("SessionWatcher", () => {
   const isAuthenticatedRef = makeFunctionReference<"query">(
     "auth:isAuthenticated",
   );
+  const watchQuery = vi.fn();
+  const unsubscribe = vi.fn();
+  const convex = { watchQuery } as unknown as ReturnType<typeof useConvex>;
+  const listeners = new Set<() => void>();
+  let currentResult: boolean | Error | undefined;
+
+  afterEach(() => {
+    cleanup();
+    listeners.clear();
+    watchQuery.mockReset();
+    unsubscribe.mockReset();
+    vi.restoreAllMocks();
+  });
 
   /**
    * Script the mocked hooks: `useConvexAuth` reports whether the backend has
-   * accepted the token, and `useQuery` behaves like the real one, `"skip"`
-   * yielding `undefined` and anything else the given server answer.
+   * accepted the token, and `useConvex().watchQuery` reads the latest result
+   * (or throws an `Error` from `localQueryResult`).
    */
   function serve({
     convexAuthenticated,
     hasLiveSession,
   }: {
     convexAuthenticated: boolean;
-    hasLiveSession: boolean | undefined;
+    hasLiveSession: boolean | Error | undefined;
   }) {
     vi.mocked(useConvexAuth).mockReturnValue({
       isLoading: false,
       isAuthenticated: convexAuthenticated,
       isRefreshing: false,
     } as ReturnType<typeof useConvexAuth>);
-    vi.mocked(useQuery).mockImplementation(((
-      _ref: unknown,
-      args: unknown,
-    ): boolean | undefined =>
-      args === "skip"
-        ? undefined
-        : hasLiveSession) as unknown as typeof useQuery);
+    vi.mocked(useConvex).mockReturnValue(convex);
+    currentResult = hasLiveSession;
+    watchQuery.mockImplementation(() => ({
+      onUpdate: (callback: () => void) => {
+        listeners.add(callback);
+        return () => {
+          listeners.delete(callback);
+          unsubscribe();
+        };
+      },
+      localQueryResult: () => {
+        if (currentResult instanceof Error) throw currentResult;
+        return currentResult;
+      },
+    }));
+  }
+
+  /** Push a new query result (or error) to active `watchQuery` subscribers. */
+  function emit(next: boolean | Error | undefined) {
+    currentResult = next;
+    for (const listener of [...listeners]) listener();
   }
 
   /** A client hydrated as signed-in, with a spy on the server sign-out. */
@@ -276,13 +309,12 @@ describe("SessionWatcher", () => {
     const { client, signOut } = makeAuthenticatedClient();
     serve({ convexAuthenticated: true, hasLiveSession: true });
 
-    const { result, rerender } = renderWatcher(client);
+    const { result } = renderWatcher(client);
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
 
     // The session is revoked server-side: the subscription's next answer is
     // `false`, which clears the local session.
-    serve({ convexAuthenticated: true, hasLiveSession: false });
-    rerender();
+    emit(false);
 
     await waitFor(() => expect(result.current.isAuthenticated).toBe(false));
     expect(signOut).toHaveBeenCalledTimes(1);
@@ -294,10 +326,7 @@ describe("SessionWatcher", () => {
 
     const { result } = renderWatcher(client);
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
-    expect(vi.mocked(useQuery)).toHaveBeenLastCalledWith(
-      isAuthenticatedRef,
-      {},
-    );
+    expect(watchQuery).toHaveBeenLastCalledWith(isAuthenticatedRef, {});
 
     expect(signOut).not.toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(true);
@@ -314,10 +343,7 @@ describe("SessionWatcher", () => {
     const { result } = renderWatcher(client);
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
 
-    expect(vi.mocked(useQuery)).toHaveBeenLastCalledWith(
-      isAuthenticatedRef,
-      "skip",
-    );
+    expect(watchQuery).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(true);
   });
@@ -333,12 +359,34 @@ describe("SessionWatcher", () => {
     // network): the gate closes, so the no-identity re-run is never read.
     serve({ convexAuthenticated: false, hasLiveSession: false });
     rerender();
+    emit(false);
 
-    expect(vi.mocked(useQuery)).toHaveBeenLastCalledWith(
-      isAuthenticatedRef,
-      "skip",
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(result.current.isAuthenticated).toBe(true);
+  });
+
+  test("logs a query error without throwing or signing out, and recovers", async () => {
+    const { client, signOut } = makeAuthenticatedClient();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    serve({ convexAuthenticated: true, hasLiveSession: true });
+
+    const { result } = renderWatcher(client);
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+
+    const queryError = new Error("transient outage");
+    emit(queryError);
+    expect(consoleError).toHaveBeenCalledWith(
+      "[convex-auth] The isAuthenticated query failed:",
+      queryError,
     );
     expect(signOut).not.toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(true);
+
+    emit(false);
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(false));
+    expect(signOut).toHaveBeenCalledTimes(1);
   });
 });

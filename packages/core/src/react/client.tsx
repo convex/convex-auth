@@ -1,6 +1,6 @@
 "use client";
 
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvex, useConvexAuth } from "convex/react";
 import {
   ReactNode,
   createContext,
@@ -20,6 +20,7 @@ import type {
   SlimTokenBundle,
   TokenBundle,
 } from "../lib/types.ts";
+import { useStableFunctionReference } from "./functionReference.ts";
 
 export type { AuthSignInApi };
 
@@ -121,9 +122,10 @@ export function useAuth() {
  * signed-in state, under SSR it clears the cookies holding the dead tokens.
  * On an already-revoked session the Convex `signOut` call is a no-op.
  *
- * It is meant to be rendered inside `ConvexProviderWithAuth` (it subscribes
- * via `useQuery`, and reads `useConvexAuth`) by both the SPA and the Next.js
- * providers.
+ * Subscribes via `useConvex().watchQuery` rather than `useQuery` so a query
+ * error is logged instead of throwing during render and taking down the tree
+ * above route-level error boundaries. Meant to be rendered inside
+ * `ConvexProviderWithAuth` by both the SPA and the Next.js providers.
  */
 export function SessionWatcher({
   isAuthenticated,
@@ -135,14 +137,27 @@ export function SessionWatcher({
     throw new Error("SessionWatcher must be rendered under AuthProvider.");
   }
   const { isAuthenticated: isClientAuthenticated } = useConvexAuth();
-  const hasLiveSession = useQuery(
-    isAuthenticated,
-    isClientAuthenticated ? {} : "skip",
-  );
-  const revoked = hasLiveSession === false;
+  const convex = useConvex();
+  const isAuthenticatedRef = useStableFunctionReference(isAuthenticated);
   useEffect(() => {
-    if (revoked) void authClient.signOut();
-  }, [revoked, authClient]);
+    if (!isClientAuthenticated) return;
+    const watch = convex.watchQuery(isAuthenticatedRef, {});
+    let signedOut = false;
+    const check = () => {
+      if (signedOut) return;
+      try {
+        if (watch.localQueryResult() === false) {
+          signedOut = true;
+          void authClient.signOut();
+        }
+      } catch (error) {
+        console.error("[convex-auth] The isAuthenticated query failed:", error);
+      }
+    };
+    const unsubscribe = watch.onUpdate(check);
+    check();
+    return unsubscribe;
+  }, [isClientAuthenticated, convex, isAuthenticatedRef, authClient]);
   return null;
 }
 
