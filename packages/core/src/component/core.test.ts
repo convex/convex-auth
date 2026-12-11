@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
 import { register as registerBatchWorker } from "@convex-dev/batch-worker/test";
-import { api, internal } from "./_generated/api.ts";
+import { api, components, internal } from "./_generated/api.ts";
 import type { Doc, Id } from "./_generated/dataModel.ts";
 import schema from "./schema.ts";
 import * as testApp from "./testApp.fixture.ts";
@@ -92,13 +92,17 @@ function ttl(overrides: Parameters<typeof resolveTtlConfig>[0] = {}) {
 const DEFAULT_TTL = ttl();
 
 /**
- * Run the scheduled functions to completion, such as the erasure of a deleted
+ * Run the scheduled functions that are due, such as the erasure of a deleted
  * session's refresh tokens (see `deleteSession`), with or without fake timers.
+ * With fake timers, not every timer: the cleanup loops always have a next
+ * check scheduled, thus running them all would never end.
  */
 async function finishScheduledFunctions(t: ConvexTestApi) {
-  await t.finishAllScheduledFunctions(() => {
-    if (vi.isFakeTimers()) vi.runAllTimers();
-  });
+  if (vi.isFakeTimers()) {
+    await settleScheduledFunctions(t);
+  } else {
+    await t.finishAllScheduledFunctions(() => {});
+  }
 }
 
 /** Create the app user of a brand new identity, without a session. */
@@ -1762,7 +1766,7 @@ describe("session cleanup", () => {
     const first = await signUp(t, claims(), maxLifetime);
     await settleScheduledFunctions(t);
     // The loop sleeps until the first session reaches its max lifetime. A
-    // second sign-in with the same lifetimes pings it, debounced.
+    // second sign-in with the same lifetimes leaves it asleep.
     await advanceWithCleanup(t, 40 * 60 * 1000);
     const second = await signUp(t, claims(), maxLifetime);
     await settleScheduledFunctions(t);
@@ -1783,17 +1787,66 @@ describe("session cleanup", () => {
 
   test("a sign-in after the last session is gone is erased at its max lifetime", async () => {
     const t = setup();
-    const maxLifetime = ttl({ sessionMaxLifetimeSeconds: 60 * 60 });
+    const maxLifetime = ttl({ sessionMaxLifetimeSeconds: 3 * 60 * 60 });
     await signUp(t, claims(), maxLifetime);
-    // The loop erases it and, with no session left, goes fully idle.
-    await advanceWithCleanup(t, 2 * HOUR_MS);
+    // The loop erases it and, with no session left, checks again hourly.
+    await advanceWithCleanup(t, 4 * HOUR_MS);
     expect(await sessionCount(t)).toBe(0);
 
+    // The sign-in leaves the loop asleep; its next hourly check finds the
+    // session well before the session reaches its max lifetime.
     const bundle = await signUp(t, claims(), maxLifetime);
     await settleScheduledFunctions(t);
-    await advanceWithCleanup(t, 50 * 60 * 1000);
+    await advanceWithCleanup(t, 3 * HOUR_MS - 10 * 60 * 1000);
     expect(await sessionCount(t)).toBe(1);
     await advanceWithCleanup(t, 11 * 60 * 1000);
+    expect(
+      await t.query(api.public.getSession, { sessionId: sessionIdOf(bundle) }),
+    ).toBeNull();
+  });
+
+  /**
+   * Sign up with a 10-minute max lifetime and let the loops erase the
+   * session, so they watch no row. They then sleep for an hour from about
+   * 10 minutes in.
+   */
+  async function emptyTheTables(t: ConvexTestApi) {
+    await signUp(t, claims(), ttl({ sessionMaxLifetimeSeconds: 10 * 60 }));
+    await settleScheduledFunctions(t);
+    await advanceWithCleanup(t, 11 * 60 * 1000);
+    expect(await sessionCount(t)).toBe(0);
+  }
+
+  test("a session shorter than the hourly check is erased within the hour", async () => {
+    const t = setup();
+    await emptyTheTables(t);
+
+    // Right after the loops started their hourly sleep, the worst case.
+    await signUp(t, claims(), ttl({ sessionMaxLifetimeSeconds: 10 * 60 }));
+    await settleScheduledFunctions(t);
+    await advanceWithCleanup(t, HOUR_MS);
+    expect(await sessionCount(t)).toBe(0);
+  });
+
+  test("a sign-in into empty tables waits for the hourly check", async () => {
+    const t = setup();
+    await emptyTheTables(t);
+
+    const bundle = await signUp(
+      t,
+      claims(),
+      ttl({ sessionMaxLifetimeSeconds: 10 * 60 }),
+    );
+    await settleScheduledFunctions(t);
+
+    // Long past the session's max lifetime, but before the hourly check.
+    await advanceWithCleanup(t, 50 * 60 * 1000);
+    expect(
+      await t.query(api.public.getSession, { sessionId: sessionIdOf(bundle) }),
+    ).toEqual({ userId: bundle.userId });
+
+    // The check finds it expired and erases it.
+    await advanceWithCleanup(t, 10 * 60 * 1000);
     expect(
       await t.query(api.public.getSession, { sessionId: sessionIdOf(bundle) }),
     ).toBeNull();
@@ -1821,6 +1874,47 @@ describe("session cleanup", () => {
         sessionId: sessionIdOf(rotated),
       }),
     ).toBeNull();
+  });
+
+  test("a lowered max lifetime erases right away after a sign-in with unchanged lifetimes", async () => {
+    const t = setup();
+    // Signed in under the default 30-day max lifetime. The loops find
+    // nothing to erase and sleep for a day, the longest they sleep.
+    const stale = await signUp(t, claims());
+    await advanceWithCleanup(t, 2 * HOUR_MS);
+    // Fresh, so the inactivity loop has nothing to erase.
+    const rotated = expectRotated(await refresh(t, stale.refreshToken));
+    // Someone signs in with the same lifetimes while the loops sleep.
+    const other = await signUp(t, claims());
+    await settleScheduledFunctions(t);
+
+    // The app is redeployed with a one-hour max lifetime, and the other
+    // session, which is fresh, refreshes.
+    expectRotated(
+      await t.mutation(api.public.refresh, {
+        refreshToken: other.refreshToken,
+        ...ttl({ sessionMaxLifetimeSeconds: 60 * 60 }),
+      }),
+    );
+    await settleScheduledFunctions(t);
+
+    expect(
+      await t.query(api.public.getSession, {
+        sessionId: sessionIdOf(rotated),
+      }),
+    ).toBeNull();
+    expect(await sessionCount(t)).toBe(1);
+  });
+
+  test("a sign-in with unchanged lifetimes leaves the sleeping loops alone", async () => {
+    const t = setup();
+    await signUp(t, claims());
+    await settleScheduledFunctions(t);
+    expect(await loopStatuses(t)).toEqual(["idle", "idle"]);
+
+    await signUp(t, claims());
+
+    expect(await loopStatuses(t)).toEqual(["idle", "idle"]);
   });
 
   test("a lowered inactivity timeout erases the sessions it expires", async () => {
@@ -1862,7 +1956,7 @@ describe("session cleanup", () => {
     const first = await signUpWithTtl(t, claims(), 60 * 60);
     await settleScheduledFunctions(t);
     // The loop sleeps until the first session's token passes the inactivity
-    // timeout. A second sign-in with the same lifetimes pings it, debounced.
+    // timeout. A second sign-in with the same lifetimes leaves it asleep.
     await advanceWithCleanup(t, 40 * 60 * 1000);
     const second = await signUpWithTtl(t, claims(), 60 * 60);
     await settleScheduledFunctions(t);
@@ -1935,6 +2029,7 @@ describe("session cleanup", () => {
       const [issued] = await tokensInState(t, "issued");
       expect(result).toEqual({
         kind: "idle",
+        cooldownMs: 0,
         timeoutMs: issued._creationTime + 60 * 60 * 1000 - Date.now(),
       });
     });
@@ -1945,7 +2040,11 @@ describe("session cleanup", () => {
       const result = await t.query(internal.cleanup.getExpiredTokens, {
         name: INACTIVITY_WORKER_NAME,
       });
-      expect(result).toEqual({ kind: "idle", timeoutMs: DAY_MS });
+      expect(result).toEqual({
+        kind: "idle",
+        cooldownMs: 0,
+        timeoutMs: DAY_MS,
+      });
     });
 
     test("returns the issued tokens at or past the inactivity timeout", async () => {
@@ -2086,6 +2185,7 @@ describe("session cleanup", () => {
       const [session] = await sessions(t);
       expect(result).toEqual({
         kind: "idle",
+        cooldownMs: 0,
         timeoutMs: session._creationTime + 60 * 60 * 1000 - Date.now(),
       });
     });
@@ -2195,3 +2295,16 @@ describe("session cleanup", () => {
     });
   });
 });
+
+/** The run state of the two cleanup loops: inactivity, then max lifetime. */
+async function loopStatuses(t: ConvexTestApi) {
+  return await t.run(async (ctx) =>
+    Promise.all(
+      [INACTIVITY_WORKER_NAME, MAX_LIFETIME_WORKER_NAME].map(
+        async (name) =>
+          (await ctx.runQuery(components.batchWorker.lib.status, { name }))
+            ?.kind,
+      ),
+    ),
+  );
+}
