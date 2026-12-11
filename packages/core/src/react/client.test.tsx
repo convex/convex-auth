@@ -12,7 +12,6 @@ import {
 } from "../browser/storage.ts";
 import type { TokenBundle } from "../lib/types.ts";
 import { AuthProvider, SessionWatcher, useAuth } from "./client.tsx";
-import { stubSignInApi } from "./testSignInApi.ts";
 import { useAuthActions, useAuthToken } from "./index.tsx";
 
 // `SessionWatcher` subscribes through convex/react's `useQuery` and gates on
@@ -58,9 +57,7 @@ function makeClient(
 /** Render the provider around a hook and expose every auth hook's value. */
 function renderAuth(client: AuthClient) {
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <AuthProvider authClient={client} signInApi={stubSignInApi().signInApi}>
-      {children}
-    </AuthProvider>
+    <AuthProvider authClient={client}>{children}</AuthProvider>
   );
   return renderHook(
     () => ({
@@ -95,21 +92,42 @@ describe("React bindings", () => {
     expect(result.current).toBeNull();
   });
 
-  test("AuthProvider initializes the client on mount and disposes on unmount", async () => {
+  test("AuthProvider starts the client on mount and disposes it on unmount", async () => {
     const { client } = makeClient();
-    const init = vi.spyOn(client, "init");
     const dispose = vi.spyOn(client, "dispose");
 
     const { unmount } = render(
-      <AuthProvider authClient={client} signInApi={stubSignInApi().signInApi}>
-        hi
-      </AuthProvider>,
+      <AuthProvider authClient={client}>hi</AuthProvider>,
     );
-    expect(init).toHaveBeenCalledTimes(1);
-    expect(dispose).not.toHaveBeenCalled();
+    await waitFor(() => expect(client.getSnapshot().isLoading).toBe(false));
 
     unmount();
-    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("a remounted provider shows the session at once without reading storage", async () => {
+    const { client, storage } = makeClient();
+    const { result, unmount } = renderAuth(client);
+    await waitFor(() => expect(result.current.auth.isLoading).toBe(false));
+    await act(async () => {
+      await result.current.actions.setSession(bundle(1));
+    });
+    unmount();
+    const getItem = vi.spyOn(storage, "getItem");
+    const states: Array<{ isLoading: boolean; token: string | null }> = [];
+    function Capture() {
+      states.push({ isLoading: useAuth().isLoading, token: useAuthToken() });
+      return null;
+    }
+
+    render(
+      <AuthProvider authClient={client}>
+        <Capture />
+      </AuthProvider>,
+    );
+
+    expect(states[0]).toEqual({ isLoading: false, token: "access-1" });
+    expect(getItem).not.toHaveBeenCalled();
   });
 
   test("reports loading then unauthenticated for an empty store", async () => {
@@ -192,11 +210,7 @@ describe("React bindings", () => {
     // dev, or an ordinary route change — disposes then re-inits it. Cross-tab
     // sign-out must still work afterward, which only holds if the re-init
     // re-attaches the window storage listener the dispose removed.
-    render(
-      <AuthProvider authClient={client} signInApi={stubSignInApi().signInApi}>
-        hi
-      </AuthProvider>,
-    ).unmount();
+    render(<AuthProvider authClient={client}>hi</AuthProvider>).unmount();
 
     const { result } = renderAuth(client);
     await waitFor(() => expect(result.current.auth.isLoading).toBe(false));
@@ -264,7 +278,7 @@ describe("SessionWatcher", () => {
 
   function renderWatcher(client: AuthClient) {
     const wrapper = ({ children }: { children: ReactNode }) => (
-      <AuthProvider authClient={client} signInApi={stubSignInApi().signInApi}>
+      <AuthProvider authClient={client}>
         <SessionWatcher isAuthenticated={isAuthenticatedRef} />
         {children}
       </AuthProvider>
