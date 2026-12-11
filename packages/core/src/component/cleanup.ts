@@ -64,84 +64,36 @@ function workerResult(
 // The longest a loop sleeps between checks.
 const MAX_SLEEP_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Make sure that both background cleanup loops will erase the session that
- * the caller is about to create, and the sessions that changed lifetimes
- * expire.
- *
- * Call this function before a new session and its first refresh token are
- * inserted, and after the stored lifetimes change. Pass whether the stored
- * lifetimes just changed.
- *
- * Each loop sleeps until the oldest row it watches expires (or for at most
- * `MAX_SLEEP_MS`). A new row with unchanged lifetimes expires after every row
- * already there, thus the loop's wakeup is still the right one and this
- * function leaves the loop alone. It wakes a loop only when:
- *
- *  * the lifetimes changed, so rows may have expired already, or may expire
- *    sooner than the loop planned;
- *  * the loop watches no row, so it may be fully idle, with nothing to wake
- *    it for the new one.
- *
- * A woken loop runs right away, finds what to erase or how long to sleep,
- * and sleeps again.
- */
-export async function scheduleSessionCleanup(
-  ctx: MutationCtx,
-  opts: { lifetimesChanged: boolean },
-) {
-  if (opts.lifetimesChanged || (await mustWake(ctx, INACTIVITY_WORKER_NAME))) {
-    await ping(ctx, components.batchWorker, {
-      name: INACTIVITY_WORKER_NAME,
-      workQuery: internal.cleanup.getExpiredTokens,
-      workerMutation: internal.cleanup.deleteExpiredTokens,
-    });
-  }
-  if (
-    opts.lifetimesChanged ||
-    (await mustWake(ctx, MAX_LIFETIME_WORKER_NAME))
-  ) {
-    await ping(ctx, components.batchWorker, {
-      name: MAX_LIFETIME_WORKER_NAME,
-      workQuery: internal.cleanup.getSessionsPastMaxLifetime,
-      workerMutation: internal.cleanup.deleteSessionsPastMaxLifetime,
-    });
-  }
-}
+// How long a loop that watches no row sleeps before it checks again. A sign-in
+// with unchanged lifetimes doesn't wake the loops (see
+// `scheduleSessionCleanup`), thus this check is what finds the first row
+// after the tables were empty. That row is erased at most this long after it
+// expires.
+const EMPTY_SLEEP_MS = 60 * 60 * 1000;
 
 /**
- * Whether a loop can't be trusted to wake up for a new row in time: it
- * watches no row, so it may be fully idle.
+ * Wake both background cleanup loops, so they erase right away the sessions
+ * that new lifetimes expire, and sleep until the next expiry under them.
  *
- * The loops are created by the ping of the first sign-in or refresh, which
- * stores the lifetimes and thus always reports them changed.
+ * Call this function when the stored lifetimes change, including when the
+ * first sign-in or refresh stores them, whose ping creates the loops.
  *
- * The scan starts at the loop's cursor, as the loop's own does, so it skips
- * the rows that the loop erased. It reads up to the oldest row, thus it
- * conflicts only with the loop erasing that row.
+ * A sign-in with unchanged lifetimes needs no call. Each loop sleeps until
+ * the oldest row it watches expires (or for at most `MAX_SLEEP_MS`), and a
+ * new row expires after every row already there. A loop that watches no row
+ * checks again every `EMPTY_SLEEP_MS`.
  */
-async function mustWake(
-  ctx: MutationCtx,
-  name: typeof INACTIVITY_WORKER_NAME | typeof MAX_LIFETIME_WORKER_NAME,
-): Promise<boolean> {
-  const cursor: number =
-    (await ctx.runQuery(components.batchWorker.lib.getCursor, { name })) ?? 0;
-  const watched =
-    name === INACTIVITY_WORKER_NAME
-      ? await ctx.db
-          .query("refreshTokens")
-          .withIndex("by_state", (q) =>
-            q
-              .eq("state", "issued")
-              .eq("retiredAt", undefined)
-              .gte("_creationTime", cursor),
-          )
-          .first()
-      : await ctx.db
-          .query("sessions")
-          .withIndex("by_creation_time", (q) => q.gte("_creationTime", cursor))
-          .first();
-  return watched === null;
+export async function scheduleSessionCleanup(ctx: MutationCtx) {
+  await ping(ctx, components.batchWorker, {
+    name: INACTIVITY_WORKER_NAME,
+    workQuery: internal.cleanup.getExpiredTokens,
+    workerMutation: internal.cleanup.deleteExpiredTokens,
+  });
+  await ping(ctx, components.batchWorker, {
+    name: MAX_LIFETIME_WORKER_NAME,
+    workQuery: internal.cleanup.getSessionsPastMaxLifetime,
+    workerMutation: internal.cleanup.deleteSessionsPastMaxLifetime,
+  });
 }
 
 // --- The inactivity loop ---------------------------------------------------
@@ -169,7 +121,8 @@ const inactivityValidators = defineBatchWorkerValidators({
  * in which they expired.
  *
  * When no token is expired, the loop goes idle. It wakes up again when the
- * remaining oldest token expires (or after `MAX_SLEEP_MS`, if sooner).
+ * remaining oldest token expires (or after `MAX_SLEEP_MS`, if sooner), or
+ * after `EMPTY_SLEEP_MS` when no token remains.
  */
 export const getExpiredTokens = internalQuery({
   args: inactivityValidators.vQueryArgs,
@@ -213,7 +166,11 @@ export const getExpiredTokens = internalQuery({
       )
       .first();
     if (oldest === null) {
-      return { kind: "idle" as const, cooldownMs: 0 };
+      return {
+        kind: "idle" as const,
+        cooldownMs: 0,
+        timeoutMs: EMPTY_SLEEP_MS,
+      };
     }
     return {
       kind: "idle" as const,
@@ -304,7 +261,7 @@ const maxLifetimeValidators = defineBatchWorkerValidators({
  * wakes it when the oldest remaining session reaches it (or after
  * `MAX_SLEEP_MS`, if sooner). That session may since have been erased
  * otherwise, in which case the wake-up finds nothing and sleeps until the
- * next one.
+ * next one. When no session remains, it wakes after `EMPTY_SLEEP_MS`.
  */
 export const getSessionsPastMaxLifetime = internalQuery({
   args: maxLifetimeValidators.vQueryArgs,
@@ -341,7 +298,11 @@ export const getSessionsPastMaxLifetime = internalQuery({
       )
       .first();
     if (oldest === null) {
-      return { kind: "idle" as const, cooldownMs: 0 };
+      return {
+        kind: "idle" as const,
+        cooldownMs: 0,
+        timeoutMs: EMPTY_SLEEP_MS,
+      };
     }
     return {
       kind: "idle" as const,

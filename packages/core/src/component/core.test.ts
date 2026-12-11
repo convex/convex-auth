@@ -92,13 +92,17 @@ function ttl(overrides: Parameters<typeof resolveTtlConfig>[0] = {}) {
 const DEFAULT_TTL = ttl();
 
 /**
- * Run the scheduled functions to completion, such as the erasure of a deleted
+ * Run the scheduled functions that are due, such as the erasure of a deleted
  * session's refresh tokens (see `deleteSession`), with or without fake timers.
+ * With fake timers, not every timer: the cleanup loops always have a next
+ * check scheduled, thus running them all would never end.
  */
 async function finishScheduledFunctions(t: ConvexTestApi) {
-  await t.finishAllScheduledFunctions(() => {
-    if (vi.isFakeTimers()) vi.runAllTimers();
-  });
+  if (vi.isFakeTimers()) {
+    await settleScheduledFunctions(t);
+  } else {
+    await t.finishAllScheduledFunctions(() => {});
+  }
 }
 
 /** Create the app user of a brand new identity, without a session. */
@@ -1783,20 +1787,35 @@ describe("session cleanup", () => {
 
   test("a sign-in after the last session is gone is erased at its max lifetime", async () => {
     const t = setup();
-    const maxLifetime = ttl({ sessionMaxLifetimeSeconds: 60 * 60 });
+    const maxLifetime = ttl({ sessionMaxLifetimeSeconds: 3 * 60 * 60 });
     await signUp(t, claims(), maxLifetime);
-    // The loop erases it and, with no session left, goes fully idle.
-    await advanceWithCleanup(t, 2 * HOUR_MS);
+    // The loop erases it and, with no session left, checks again hourly.
+    await advanceWithCleanup(t, 4 * HOUR_MS);
     expect(await sessionCount(t)).toBe(0);
 
+    // The sign-in leaves the loop asleep; its next hourly check finds the
+    // session well before the session reaches its max lifetime.
     const bundle = await signUp(t, claims(), maxLifetime);
     await settleScheduledFunctions(t);
-    await advanceWithCleanup(t, 50 * 60 * 1000);
+    await advanceWithCleanup(t, 3 * HOUR_MS - 10 * 60 * 1000);
     expect(await sessionCount(t)).toBe(1);
     await advanceWithCleanup(t, 11 * 60 * 1000);
     expect(
       await t.query(api.public.getSession, { sessionId: sessionIdOf(bundle) }),
     ).toBeNull();
+  });
+
+  test("a session shorter than the hourly check is erased within the hour", async () => {
+    const t = setup();
+    const maxLifetime = ttl({ sessionMaxLifetimeSeconds: 10 * 60 });
+    await signUp(t, claims(), maxLifetime);
+    await advanceWithCleanup(t, HOUR_MS);
+    expect(await sessionCount(t)).toBe(0);
+
+    await signUp(t, claims(), maxLifetime);
+    await settleScheduledFunctions(t);
+    await advanceWithCleanup(t, HOUR_MS + 10 * 60 * 1000);
+    expect(await sessionCount(t)).toBe(0);
   });
 
   test("a refresh that lowers the max lifetime erases the sessions it expires right away", async () => {

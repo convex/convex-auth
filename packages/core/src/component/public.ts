@@ -81,11 +81,14 @@ async function issueSession(
   ttl: TtlConfig,
 ): Promise<TokenBundle> {
   const now = Date.now();
-  const lifetimesChanged = await recordTtlConfig(ctx, ttl);
+  // A changed lifetime can expire other sessions right away (or later than
+  // the loops planned), thus the loops run again with the stored new values.
+  // Otherwise they already wake in time to erase this session (see
+  // `scheduleSessionCleanup`).
+  if (await recordTtlConfig(ctx, ttl)) {
+    await scheduleSessionCleanup(ctx);
+  }
   await evictLeastRecentlyRefreshedSessions(ctx, userId);
-  // The loops erase the session once it expires. Before the inserts, so it
-  // can tell whether the loops watch any row already.
-  await scheduleSessionCleanup(ctx, { lifetimesChanged });
   const sessionId = await ctx.db.insert("sessions", {
     userId,
     component,
@@ -369,7 +372,7 @@ export const refresh = mutation({
     // A changed lifetime can expire other sessions right away (or later than
     // the loops planned), thus the loops run again with the stored new values.
     if (await recordTtlConfig(ctx, ttl)) {
-      await scheduleSessionCleanup(ctx, { lifetimesChanged: true });
+      await scheduleSessionCleanup(ctx);
     }
 
     const token = await lookupRefreshTokenByHash(
