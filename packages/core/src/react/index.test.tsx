@@ -1,16 +1,23 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { StrictMode } from "react";
+import { Activity, StrictMode } from "react";
 import { describe, expect, test, vi } from "vitest";
 import type {
   AmbientSignInClient,
   AuthSignInApi,
 } from "../browser/ambientSignInClient.ts";
 import { useOauth } from "../methods/oauth/react.ts";
-import { useAuthSignInApi } from "./client.tsx";
-import { ConvexAuthProvider } from "./index.tsx";
+import type { AuthClient } from "../browser/sessionManager.ts";
+import {
+  InMemoryStorage,
+  JWT_STORAGE_KEY,
+  REFRESH_TOKEN_STORAGE_KEY,
+} from "../browser/storage.ts";
+import type { TokenBundle } from "../lib/types.ts";
+import { useAuthClient } from "./client.tsx";
+import { ConvexAuthProvider, useAuthToken } from "./index.tsx";
 import { useAmbientSignInValue } from "./methods.ts";
 
 const API = {
@@ -20,11 +27,70 @@ const API = {
 };
 
 /**
- * A real Convex client against a fake deployment URL. Nothing here
- * authenticates or subscribes, so it never opens a connection.
+ * A WebSocket that never connects. Convex opens a socket when a test signs in.
+ * A real one would connect to the network, and in jsdom a socket that opens
+ * throws an uncaught error that fails the run.
  */
+class OfflineWebSocket {}
+
+/** A real Convex client against a fake deployment URL. It never connects. */
 function makeConvexClient() {
-  return new ConvexReactClient("https://happy-animal-123.convex.cloud");
+  return new ConvexReactClient("https://happy-animal-123.convex.cloud", {
+    webSocketConstructor: OfflineWebSocket as unknown as typeof WebSocket,
+  });
+}
+
+// Matches NamespacedStorage's `replace(/[^a-zA-Z0-9]/g, "")`.
+const JWT_KEY = `${JWT_STORAGE_KEY}_httpshappyanimal123convexcloud`;
+const REFRESH_KEY = `${REFRESH_TOKEN_STORAGE_KEY}_httpshappyanimal123convexcloud`;
+
+/**
+ * Returns an unsigned access token whose `sub` claim is the session id. A
+ * different `version` makes a different token for the same session, as a
+ * refresh does.
+ */
+function jwt(sessionId: string, version = 1): string {
+  const payload = btoa(JSON.stringify({ sub: sessionId, version }))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  return `header.${payload}.signature`;
+}
+
+/**
+ * Returns a Convex client that records the token each `setAuth` call gets.
+ * Like Convex, it asks for the token as soon as `setAuth` is called.
+ */
+function makeRecordingConvexClient() {
+  const client = makeConvexClient();
+  const authTokens: Array<string | null | undefined> = [];
+  vi.spyOn(client, "setAuth").mockImplementation((fetchToken) => {
+    void fetchToken({ forceRefreshToken: false }).then((token) =>
+      authTokens.push(token),
+    );
+  });
+  vi.spyOn(client, "clearAuth").mockImplementation(() => {});
+  return { client, authTokens };
+}
+
+const BUNDLE: TokenBundle = {
+  accessToken: "access-1",
+  refreshToken: "refresh-1",
+  refreshTokenExpiresAt: 0,
+  userId: "user-1",
+};
+
+/** Dispatches the storage event of another tab that cleared the JWT key. */
+function signOutInAnotherTab(storage: InMemoryStorage) {
+  act(() => {
+    window.dispatchEvent(
+      Object.assign(new Event("storage"), {
+        storageArea: storage,
+        key: JWT_KEY,
+        newValue: null,
+      }),
+    );
+  });
 }
 
 /** Renders the value a probe setup publishes under its scoped `status` key. */
@@ -80,7 +146,7 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     const fromSetup: AuthSignInApi[] = [];
     const fromHook: AuthSignInApi[] = [];
     function Capture() {
-      fromHook.push(useAuthSignInApi());
+      fromHook.push(useAuthClient().signInApi);
       return null;
     }
     render(
@@ -110,7 +176,7 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     const signIn = makeFunctionReference<"mutation">("auth:signInProbe");
     const captured: AuthSignInApi[] = [];
     function Capture() {
-      captured.push(useAuthSignInApi());
+      captured.push(useAuthClient().signInApi);
       return null;
     }
     render(
@@ -120,6 +186,99 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     );
     await expect(captured[0].mutation(signIn, {})).resolves.toBe("result");
     expect(mutationSpy).toHaveBeenCalledWith(signIn, {});
+  });
+
+  test("an auth client the provider created follows other tabs under StrictMode", async () => {
+    const storage = new InMemoryStorage();
+    const tokens: Array<string | null> = [];
+    const clients: AuthClient[] = [];
+    function Capture() {
+      tokens.push(useAuthToken());
+      clients.push(useAuthClient());
+      return null;
+    }
+    render(
+      <StrictMode>
+        <ConvexAuthProvider
+          client={makeConvexClient()}
+          api={API}
+          storage={storage}
+        >
+          <Capture />
+        </ConvexAuthProvider>
+      </StrictMode>,
+    );
+    await act(async () => {
+      await clients.at(-1)!.setSession(BUNDLE);
+    });
+    expect(tokens.at(-1)).toBe("access-1");
+
+    signOutInAnotherTab(storage);
+
+    expect(tokens.at(-1)).toBeNull();
+  });
+
+  test("setAuth is called again for a new session, not for a refresh", async () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(JWT_KEY, jwt("session-1"));
+    storage.setItem(REFRESH_KEY, "refresh-1");
+    const { client, authTokens } = makeRecordingConvexClient();
+    const clients: AuthClient[] = [];
+    function Capture() {
+      clients.push(useAuthClient());
+      return null;
+    }
+    render(
+      <ConvexAuthProvider client={client} api={API} storage={storage}>
+        <Capture />
+      </ConvexAuthProvider>,
+    );
+    await waitFor(() => expect(authTokens).toEqual([jwt("session-1")]));
+
+    // A refresh keeps the session.
+    await act(async () => {
+      await clients.at(-1)!.setSession({
+        ...BUNDLE,
+        accessToken: jwt("session-1", 2),
+      });
+    });
+    expect(client.setAuth).toHaveBeenCalledTimes(1);
+
+    // A sign-in as someone else starts a new session.
+    await act(async () => {
+      await clients.at(-1)!.setSession({
+        ...BUNDLE,
+        accessToken: jwt("session-2"),
+      });
+    });
+    await waitFor(() => expect(authTokens.at(-1)).toBe(jwt("session-2")));
+  });
+
+  test("a provider that <Activity> shows again gives Convex the token of the session that another tab stored", async () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(JWT_KEY, jwt("session-1"));
+    storage.setItem(REFRESH_KEY, "refresh-1");
+    const { client, authTokens } = makeRecordingConvexClient();
+    function App({ mode }: { mode: "visible" | "hidden" }) {
+      return (
+        <Activity mode={mode}>
+          <ConvexAuthProvider client={client} api={API} storage={storage}>
+            <div />
+          </ConvexAuthProvider>
+        </Activity>
+      );
+    }
+    const { rerender } = render(<App mode="visible" />);
+    await waitFor(() => expect(authTokens).toEqual([jwt("session-1")]));
+
+    rerender(<App mode="hidden" />);
+    // Another tab signed out and signed in again while the provider was
+    // hidden. Its storage events reached no listener.
+    storage.setItem(JWT_KEY, jwt("session-2"));
+    storage.setItem(REFRESH_KEY, "refresh-2");
+    rerender(<App mode="visible" />);
+
+    await waitFor(() => expect(authTokens.at(-1)).toBe(jwt("session-2")));
   });
 
   test("oauth() is registered when no ambient sign-ins are given", () => {

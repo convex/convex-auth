@@ -12,6 +12,10 @@
  * Locks). That doesn't serialize across tabs, so there is a race condition,
  * although it is narrowed by the grace window and shared token storage. This
  * is currently accepted since every major browser has Web Locks.
+ *
+ * If the browser blocks site data, it denies Web Locks too, and we use the
+ * in-process queue. Tabs then share no storage (see `defaultStorage`), so
+ * there is nothing to serialize across tabs.
  */
 
 // TODO: update client refresh code to use compare-and-swap to avoid concurrent
@@ -26,9 +30,28 @@ export async function runWithMutex<T>(
   callback: () => Promise<T>,
 ): Promise<T> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  return locks !== undefined
-    ? await locks.request(key, callback)
-    : await manualMutex(key, callback);
+  if (locks === undefined) return await manualMutex(key, callback);
+  let started = false;
+  try {
+    return await locks.request(key, () => {
+      started = true;
+      return callback();
+    });
+  } catch (error) {
+    // A browser that denies the lock throws before it runs the callback. An
+    // error from the callback itself is rethrown, so it never runs twice.
+    if (started || !isSecurityError(error)) throw error;
+    return await manualMutex(key, callback);
+  }
+}
+
+// `DOMException` does not extend `Error` in every runtime, so check the name.
+function isSecurityError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "SecurityError"
+  );
 }
 
 type MutexState = {
