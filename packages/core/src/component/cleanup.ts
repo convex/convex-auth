@@ -72,6 +72,15 @@ const MAX_SLEEP_MS = 24 * 60 * 60 * 1000;
 const EMPTY_SLEEP_MS = 60 * 60 * 1000;
 
 /**
+ * Spread into a loop's idle result so that it sleeps on its first run that
+ * finds nothing to erase. By default the batch worker polls for a couple of
+ * seconds first, in case more work trickles in. No row can expire before
+ * the timeout that the work query computes, thus that polling would only
+ * cost runs that find nothing.
+ */
+const NO_COOLDOWN_NEEDED = { cooldownMs: 0 } as const;
+
+/**
  * Wake both background cleanup loops, so they erase right away the sessions
  * that new lifetimes expire, and sleep until the next expiry under them.
  *
@@ -154,8 +163,7 @@ export const getExpiredTokens = internalQuery({
       };
     }
     // Nothing to erase now. Idle the loop until the oldest token is ready to
-    // expire, or `MAX_SLEEP_MS`. With no cooldown: no new row can expire
-    // before the timeout, thus polling for one would find nothing.
+    // expire, or `MAX_SLEEP_MS`.
     const oldest = await ctx.db
       .query("refreshTokens")
       .withIndex("by_state", (q) =>
@@ -168,13 +176,13 @@ export const getExpiredTokens = internalQuery({
     if (oldest === null) {
       return {
         kind: "idle" as const,
-        cooldownMs: 0,
+        ...NO_COOLDOWN_NEEDED,
         timeoutMs: EMPTY_SLEEP_MS,
       };
     }
     return {
       kind: "idle" as const,
-      cooldownMs: 0,
+      ...NO_COOLDOWN_NEEDED,
       timeoutMs: Math.min(
         MAX_SLEEP_MS,
         Math.max(
@@ -290,7 +298,7 @@ export const getSessionsPastMaxLifetime = internalQuery({
       };
     }
     // Nothing to erase now. Idle the loop until the oldest session is ready to
-    // expire, or `MAX_SLEEP_MS`. No cooldown, as in `getExpiredTokens`.
+    // expire, or `MAX_SLEEP_MS`.
     const oldest = await ctx.db
       .query("sessions")
       .withIndex("by_creation_time", (q) =>
@@ -300,13 +308,13 @@ export const getSessionsPastMaxLifetime = internalQuery({
     if (oldest === null) {
       return {
         kind: "idle" as const,
-        cooldownMs: 0,
+        ...NO_COOLDOWN_NEEDED,
         timeoutMs: EMPTY_SLEEP_MS,
       };
     }
     return {
       kind: "idle" as const,
-      cooldownMs: 0,
+      ...NO_COOLDOWN_NEEDED,
       timeoutMs: Math.min(
         MAX_SLEEP_MS,
         Math.max(
