@@ -1805,17 +1805,53 @@ describe("session cleanup", () => {
     ).toBeNull();
   });
 
+  /**
+   * Sign up with a 10-minute max lifetime and let the loops erase the
+   * session, so they watch no row. They then sleep for an hour from about
+   * 10 minutes in.
+   */
+  async function emptyTheTables(t: ConvexTestApi) {
+    await signUp(t, claims(), ttl({ sessionMaxLifetimeSeconds: 10 * 60 }));
+    await settleScheduledFunctions(t);
+    await advanceWithCleanup(t, 11 * 60 * 1000);
+    expect(await sessionCount(t)).toBe(0);
+  }
+
   test("a session shorter than the hourly check is erased within the hour", async () => {
     const t = setup();
-    const maxLifetime = ttl({ sessionMaxLifetimeSeconds: 10 * 60 });
-    await signUp(t, claims(), maxLifetime);
+    await emptyTheTables(t);
+
+    // Right after the loops started their hourly sleep, the worst case.
+    await signUp(t, claims(), ttl({ sessionMaxLifetimeSeconds: 10 * 60 }));
+    await settleScheduledFunctions(t);
     await advanceWithCleanup(t, HOUR_MS);
     expect(await sessionCount(t)).toBe(0);
+  });
 
-    await signUp(t, claims(), maxLifetime);
+  test("a sign-in into empty tables waits for the hourly check", async () => {
+    const t = setup();
+    await emptyTheTables(t);
+
+    const bundle = await signUp(
+      t,
+      claims(),
+      ttl({ sessionMaxLifetimeSeconds: 10 * 60 }),
+    );
     await settleScheduledFunctions(t);
-    await advanceWithCleanup(t, HOUR_MS + 10 * 60 * 1000);
-    expect(await sessionCount(t)).toBe(0);
+    // The sign-in doesn't wake the loops.
+    expect(await loopStatuses(t)).toEqual(["idle", "idle"]);
+
+    // Long past the session's max lifetime, but before the hourly check.
+    await advanceWithCleanup(t, 50 * 60 * 1000);
+    expect(
+      await t.query(api.public.getSession, { sessionId: sessionIdOf(bundle) }),
+    ).toEqual({ userId: bundle.userId });
+
+    // The check finds it expired and erases it.
+    await advanceWithCleanup(t, 10 * 60 * 1000);
+    expect(
+      await t.query(api.public.getSession, { sessionId: sessionIdOf(bundle) }),
+    ).toBeNull();
   });
 
   test("a refresh that lowers the max lifetime erases the sessions it expires right away", async () => {
