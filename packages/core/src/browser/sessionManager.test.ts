@@ -391,15 +391,13 @@ describe("AuthClient", () => {
 
     client.subscribe(() => {});
     await Promise.all([client.init(), client.init()]);
-    client.dispose();
-    client.dispose();
     client.subscribe(() => {});
     await client.init();
 
     expect(reads()).toBe(1);
   });
 
-  test("starting the client after dispose attaches the storage listener without reading storage", async () => {
+  test("starting the client after dispose reads storage again", async () => {
     const listeners = new Set<(event: StorageEvent) => void>();
     (globalThis as { window?: unknown }).window = {
       addEventListener: (_type: string, l: (event: StorageEvent) => void) =>
@@ -416,15 +414,20 @@ describe("AuthClient", () => {
     expect(listeners.size).toBe(0);
     // Another tab signed in as someone else while the client was disposed.
     storage.setItem(`${JWT_STORAGE_KEY}_${SUFFIX}`, "access-2");
-    await client.init();
+    storage.setItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`, "refresh-2");
+    const loading: boolean[] = [];
+    client.subscribe(() => loading.push(client.getSnapshot().isLoading));
 
     expect(listeners.size).toBe(1);
-    expect(reads()).toBe(1);
-    expect(client.getSnapshot()).toEqual({
-      isLoading: false,
-      isAuthenticated: true,
-      token: "access-1",
-    });
+    await vi.waitFor(() =>
+      expect(client.getSnapshot()).toEqual({
+        isLoading: false,
+        isAuthenticated: true,
+        token: "access-2",
+      }),
+    );
+    expect(reads()).toBe(2);
+    expect(loading).not.toContain(true);
 
     // Another tab cleared the JWT key.
     listeners.forEach((l) =>
@@ -438,6 +441,39 @@ describe("AuthClient", () => {
       isAuthenticated: false,
       token: null,
     });
+  });
+
+  test("reading storage again after dispose keeps a token write in progress", async () => {
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const storage = new InMemoryStorage();
+    let finishWrite = () => {};
+    const tokenStorage: TokenStorage = {
+      getItem: (key) => storage.getItem(key),
+      setItem: async (key, value) => {
+        if (value === "access-2") {
+          await new Promise<void>((resolve) => (finishWrite = resolve));
+        }
+        storage.setItem(key, value);
+      },
+      removeItem: (key) => storage.removeItem(key),
+    };
+    const { client } = makeClient({}, tokenStorage);
+    await client.init();
+    await client.setSession(bundle(1));
+    client.dispose();
+
+    // The write holds access-2 in memory, but storage still holds access-1.
+    const write = client.setSession(bundle(2));
+    client.subscribe(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finishWrite();
+    await write;
+
+    expect(client.getSnapshot().token).toBe("access-2");
+    expect(storage.getItem(`${JWT_STORAGE_KEY}_${SUFFIX}`)).toBe("access-2");
   });
 
   test("a subscribe call after dispose attaches the storage listener again", async () => {
