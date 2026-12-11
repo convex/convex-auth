@@ -121,9 +121,40 @@ export async function fetchRefusingRedirects(
 }
 
 /**
+ * How the client authenticates at the token endpoint, named as in RFC 7591's
+ * `token_endpoint_auth_method`.
+ *
+ * - `client_secret_post` (the default) sends the credentials in the POST
+ *   body, which avoids the form-urlencoding ambiguity of HTTP Basic that many
+ *   providers get wrong.
+ * - `client_secret_basic` sends them in an HTTP Basic `Authorization` header,
+ *   for a provider whose token endpoint only accepts that.
+ */
+export type TokenEndpointAuthMethod =
+  "client_secret_post" | "client_secret_basic";
+
+/**
+ * Encode a client credential as `application/x-www-form-urlencoded`, which
+ * RFC 6749 section 2.3.1 requires before the id and secret are joined for
+ * HTTP Basic. Letters, digits and `*-._` pass through unchanged. The result
+ * is ASCII, so `btoa` cannot throw on it.
+ */
+function formUrlEncode(value: string): string {
+  // Serializing a pair with an empty name gives "=<encoded value>".
+  return new URLSearchParams([["", value]]).toString().slice(1);
+}
+
+/** The HTTP Basic `Authorization` header for a client id and secret. */
+function clientSecretBasicHeader(
+  clientId: string,
+  clientSecret: string,
+): string {
+  return `Basic ${btoa(`${formUrlEncode(clientId)}:${formUrlEncode(clientSecret)}`)}`;
+}
+
+/**
  * Exchange an authorization code for tokens at the provider's token
- * endpoint. Credentials go in the POST body because HTTP Basic has a
- * form-urlencoding ambiguity many providers get wrong.
+ * endpoint, authenticating the client as `tokenEndpointAuthMethod` says.
  */
 export async function exchangeCode(args: {
   tokenEndpoint: string;
@@ -132,15 +163,19 @@ export async function exchangeCode(args: {
   codeVerifier: string;
   clientId: string;
   clientSecret: string;
+  tokenEndpointAuthMethod?: TokenEndpointAuthMethod;
 }): Promise<{
   idToken: IssuerDeliveredJwt | undefined;
   accessToken: string | undefined;
 }> {
+  const useBasic = args.tokenEndpointAuthMethod === "client_secret_basic";
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code: args.code,
-    client_id: args.clientId,
-    client_secret: args.clientSecret,
+    ...(!useBasic && {
+      client_id: args.clientId,
+      client_secret: args.clientSecret,
+    }),
     // Must byte-match the redirect_uri from the authorization request, so
     // it comes off the authorization request rather than being rebuilt here.
     redirect_uri: args.callbackUrl,
@@ -152,6 +187,12 @@ export async function exchangeCode(args: {
       "Content-Type": "application/x-www-form-urlencoded",
       // GitHub's token endpoint returns form-encoded output without this.
       Accept: "application/json",
+      ...(useBasic && {
+        Authorization: clientSecretBasicHeader(
+          args.clientId,
+          args.clientSecret,
+        ),
+      }),
     },
     body,
   });
@@ -296,6 +337,12 @@ export type ExchangeConfig = {
    * where a failure redirects back to the app with `oauth_error`.
    */
   clientSecret: () => string | Promise<string>;
+  /**
+   * How to present the credentials at the token endpoint. Defaults to
+   * `client_secret_post`; set `client_secret_basic` only for a provider that
+   * rejects credentials in the body.
+   */
+  tokenEndpointAuthMethod?: TokenEndpointAuthMethod;
   /** Accepted `iss` values, required when the provider returns an id_token. */
   issuers?: string[];
   /** Endpoints to fetch with the access token, keyed as the mapping reads them. */
@@ -405,6 +452,7 @@ export async function runCallback<Request extends ClaimedRequest>(options: {
       codeVerifier: authRequest.codeVerifier,
       clientId: config.clientId,
       clientSecret: await config.clientSecret(),
+      tokenEndpointAuthMethod: config.tokenEndpointAuthMethod,
     });
 
     const claims =
