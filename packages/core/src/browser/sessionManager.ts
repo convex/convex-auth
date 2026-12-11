@@ -281,8 +281,19 @@ export class AuthClient {
         }
       };
       this.#signOutInternal = async () => {
-        const refreshToken = await this.#currentRefreshToken();
-        if (refreshToken !== null) await authApi.signOut(refreshToken);
+        // Storage and the client hold different sessions if another tab
+        // signed in and the client has not read that change yet. Sign-out
+        // ends both sessions, so neither one stays alive.
+        const stored =
+          (await this.#storage.get(REFRESH_TOKEN_STORAGE_KEY)) ?? null;
+        for (const refreshToken of new Set([stored, this.#refreshToken])) {
+          if (refreshToken === null) continue;
+          try {
+            await authApi.signOut(refreshToken);
+          } catch {
+            // Usually means we were already signed out, which is fine.
+          }
+        }
       };
     } else {
       const { authApi } = config;

@@ -22,6 +22,21 @@ function setWindow(value: unknown): void {
   (globalThis as { window?: unknown }).window = value;
 }
 
+const NAMESPACE = "https://app.example";
+// The key that a client with this namespace stores its access token under.
+const ACCESS_TOKEN_KEY = "__convexAuthJWT_httpsappexample";
+
+/** A `localStorage` that holds `entries` and throws `error` on every write. */
+function refusingStorage(entries: Record<string, string>, error: Error) {
+  return {
+    getItem: (key: string) => entries[key] ?? null,
+    setItem: () => {
+      throw error;
+    },
+    removeItem: () => {},
+  };
+}
+
 describe("defaultStorage", () => {
   beforeEach(() => {
     resetInMemoryFallbackWarning();
@@ -56,13 +71,53 @@ describe("defaultStorage", () => {
 
     expect(defaultStorage()).toBeInstanceOf(InMemoryStorage);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toMatch(/browser/);
+    expect(warn.mock.calls[0][0]).toMatch(/cannot write/);
 
     defaultStorage();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  test("uses localStorage if it is full", () => {
+  test("falls back to memory if localStorage refuses a write", () => {
+    const localStorage = refusingStorage(
+      { [ACCESS_TOKEN_KEY]: "token" },
+      new DOMException("Access is denied.", "SecurityError"),
+    );
+    setWindow({ localStorage });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(defaultStorage(NAMESPACE)).toBeInstanceOf(InMemoryStorage);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test("uses a full localStorage if it holds the namespace's session", () => {
+    const localStorage = refusingStorage(
+      { [ACCESS_TOKEN_KEY]: "token" },
+      new DOMException("The quota is full.", "QuotaExceededError"),
+    );
+    setWindow({ localStorage });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(defaultStorage(NAMESPACE)).toBe(localStorage);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("falls back to memory if a full localStorage holds only another namespace's session", () => {
+    // The storage has no room for a sign-in's tokens.
+    const localStorage = refusingStorage(
+      {
+        __convexAuthJWT_httpsotherexample: "token",
+        __convexAuthRefreshToken_httpsotherexample: "token",
+      },
+      new DOMException("The quota is full.", "QuotaExceededError"),
+    );
+    setWindow({ localStorage });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(defaultStorage(NAMESPACE)).toBeInstanceOf(InMemoryStorage);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test("uses a full localStorage if no namespace is passed", () => {
     // A full storage refuses a write, but what it holds can still be read.
     const localStorage = new InMemoryStorage();
     vi.spyOn(localStorage, "setItem").mockImplementation(() => {
