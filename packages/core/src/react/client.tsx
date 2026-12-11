@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
 } from "react";
 import type { AuthSignInApi } from "../browser/ambientSignInClient.ts";
@@ -139,15 +140,18 @@ export function SessionWatcher({
   const { isAuthenticated: isClientAuthenticated } = useConvexAuth();
   const convex = useConvex();
   const isAuthenticatedRef = useStableFunctionReference(isAuthenticated);
+  const signingOut = useRef(false);
   useEffect(() => {
-    if (!isClientAuthenticated) return;
+    if (!isClientAuthenticated) {
+      signingOut.current = false;
+      return;
+    }
     const watch = convex.watchQuery(isAuthenticatedRef, {});
-    let signedOut = false;
     const check = () => {
-      if (signedOut) return;
+      if (signingOut.current) return;
       try {
         if (watch.localQueryResult() === false) {
-          signedOut = true;
+          signingOut.current = true;
           void authClient.signOut();
         }
       } catch (error) {
