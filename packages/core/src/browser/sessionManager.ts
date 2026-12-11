@@ -57,8 +57,8 @@ interface AuthClientConfigBase {
   /** Namespace for storage keys; typically the deployment URL. */
   storageNamespace: string;
   /**
-   * An access token to store on {@link AuthClient.init}, typically provided by
-   * an SSR host.
+   * An access token to store when the client starts, typically provided by an
+   * SSR host. It replaces a persisted access token.
    */
   initialAccessToken?: string | null;
   /**
@@ -102,9 +102,9 @@ export interface AuthState {
 
 type Listener = () => void;
 
-/** The state a fresh client reports until {@link AuthClient.init} has loaded
- * the persisted session. Exported so framework bindings can use it as their
- * pre-hydration snapshot. */
+/** The state a fresh client reports until it has loaded the persisted
+ * session. Exported so framework bindings can use it as their pre-hydration
+ * snapshot. */
 export const INITIAL_AUTH_STATE: AuthState = Object.freeze({
   isLoading: true,
   isAuthenticated: false,
@@ -217,9 +217,10 @@ export class AuthClient {
   #refreshToken: string | null = null;
   #isLoading = true;
   #pendingSignIns = 0;
-  #initialized = false;
+  /** The session load, or null before the client starts. */
+  #firstLoad: Promise<void> | null = null;
   /**
-   * Counts changes to the tokens in memory, so {@link init} can tell when a
+   * Counts changes to the tokens in memory, so a load can tell when a
    * change happened during its storage read.
    */
   #tokenVersion = 0;
@@ -284,9 +285,16 @@ export class AuthClient {
    * Subscribe to be notified when the {@link AuthState} changes.
    *
    * Subscribers should call {@link getSnapshot} when notified of a change.
+   *
+   * Subscribing starts the client, the same as {@link init}, so a framework
+   * binding needs no separate call. Subscribe only in the browser, for the
+   * reason {@link init} gives.
    */
   subscribe = (listener: Listener): (() => void) => {
     this.#listeners.add(listener);
+    this.#start().catch((error) => {
+      console.error("[convex-auth] Loading the session failed:", error);
+    });
     return () => this.#listeners.delete(listener);
   };
 
@@ -329,12 +337,12 @@ export class AuthClient {
     return this.#ambientValues.forSignInReader(id);
   }
 
-  /** Ambient sign-in onInit callbacks, run once inside {@link init}. */
+  /** Ambient sign-in onInit callbacks, run when the client first starts. */
   readonly #initCallbacks: Array<{ id: string; callback: () => void }> = [];
 
   /**
    * Run the configured ambient sign-in setups, handing each its scoped
-   * views, and collect their onInit callbacks for {@link init} to run.
+   * views, and collect their onInit callbacks for the first start to run.
    * Throws when a sign-in id is invalid or registered twice.
    */
   #registerAmbientSignIns(
@@ -372,26 +380,45 @@ export class AuthClient {
   // --- Lifecycle -----------------------------------------------------------
 
   /**
-   * Run ambient sign-in onInit callbacks, load any persisted session from
-   * storage, and start listening for cross-tab changes (if applicable).
-   * Until this resolves, the client reports `isLoading`.
+   * Starts the client and returns a promise that resolves once the persisted
+   * session has loaded. Until then, the client reports `isLoading`.
    *
-   * Symmetric and repeatable with {@link dispose}. The callbacks and session
-   * load happen once, but the cross-tab listener is (re)attached on every
-   * call, so an `init` after a `dispose` fully restores the client.
+   * Starting attaches the cross-tab storage listener. The first start also
+   * runs the `onInit` callbacks of the ambient sign-ins, stores the
+   * `initialAccessToken` option, and loads the session from storage. Later
+   * starts don't load storage again, and they return the first load's
+   * promise.
+   *
+   * The first {@link subscribe} call starts the client too, so most apps
+   * never call `init`.
+   *
+   * Call it only in the browser, because it can store a user's token and a
+   * server can share one auth client across all requests.
    */
-  async init(): Promise<void> {
-    // Attach before the one-time guard so a dispose()/init() cycle re-attaches
-    // the listener rather than skipping it. Idempotent, so repeat calls are
-    // harmless.
+  init(): Promise<void> {
+    return this.#start();
+  }
+
+  /** Returns the session load's promise, and attaches the storage listener. */
+  #start(): Promise<void> {
     this.#attachStorageListener();
-    if (this.#initialized) return;
-    this.#initialized = true;
+    if (this.#firstLoad === null) {
+      // The load runs the onInit callbacks before it returns its promise. So
+      // this sets the promise first, and a callback that starts the client
+      // gets this load instead of starting another one.
+      let follow!: (load: Promise<void>) => void;
+      this.#firstLoad = new Promise<void>((resolve) => (follow = resolve));
+      follow(this.#load());
+    }
+    return this.#firstLoad;
+  }
+
+  /** Runs the onInit callbacks, then loads the session from storage. */
+  async #load(): Promise<void> {
     // Run ambient sign-in onInit callbacks before anything observable
     // happens, so a withSignInPending call inside one marks loading before
-    // the session
-    // loads. A callback that throws is logged and skipped, so the others
-    // still run and the session still loads.
+    // the session loads. A callback that throws is logged and skipped, so the
+    // others still run and the session still loads.
     for (const { id, callback } of this.#initCallbacks) {
       try {
         callback();
@@ -419,17 +446,18 @@ export class AuthClient {
       this.#accessToken = accessToken ?? null;
       this.#refreshToken = refreshToken ?? null;
     }
-    this.#log(`init: token is null: ${this.#accessToken === null}`);
+    this.#log(`load: token is null: ${this.#accessToken === null}`);
     this.#isLoading = false;
     this.#notify();
   }
 
   /**
-   * Detach a registered cross-tab storage listener, if applicable.
+   * Detaches the cross-tab storage listener. Call it when tearing the client
+   * down.
    *
-   * Call on teardown. Store subscribers are intentionally left in place — each
-   * is removed via the unsubscribe returned by {@link subscribe} — so a later
-   * {@link init} restores the client without losing its subscribers.
+   * The session and the store subscribers stay. A later {@link init} or
+   * {@link subscribe} call attaches the listener again without reading
+   * storage, so a disposed client can start again.
    */
   dispose(): void {
     const target = domEventTarget();

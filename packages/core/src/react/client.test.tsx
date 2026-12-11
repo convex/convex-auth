@@ -92,19 +92,42 @@ describe("React bindings", () => {
     expect(result.current).toBeNull();
   });
 
-  test("AuthProvider initializes the client on mount and disposes on unmount", async () => {
+  test("AuthProvider starts the client on mount and disposes it on unmount", async () => {
     const { client } = makeClient();
-    const init = vi.spyOn(client, "init");
     const dispose = vi.spyOn(client, "dispose");
 
     const { unmount } = render(
       <AuthProvider authClient={client}>hi</AuthProvider>,
     );
-    expect(init).toHaveBeenCalledTimes(1);
-    expect(dispose).not.toHaveBeenCalled();
+    await waitFor(() => expect(client.getSnapshot().isLoading).toBe(false));
 
     unmount();
-    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("a remounted provider shows the session at once without reading storage", async () => {
+    const { client, storage } = makeClient();
+    const { result, unmount } = renderAuth(client);
+    await waitFor(() => expect(result.current.auth.isLoading).toBe(false));
+    await act(async () => {
+      await result.current.actions.setSession(bundle(1));
+    });
+    unmount();
+    const getItem = vi.spyOn(storage, "getItem");
+    const states: Array<{ isLoading: boolean; token: string | null }> = [];
+    function Capture() {
+      states.push({ isLoading: useAuth().isLoading, token: useAuthToken() });
+      return null;
+    }
+
+    render(
+      <AuthProvider authClient={client}>
+        <Capture />
+      </AuthProvider>,
+    );
+
+    expect(states[0]).toEqual({ isLoading: false, token: "access-1" });
+    expect(getItem).not.toHaveBeenCalled();
   });
 
   test("reports loading then unauthenticated for an empty store", async () => {
