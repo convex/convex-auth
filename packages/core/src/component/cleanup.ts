@@ -96,7 +96,6 @@ export async function scheduleSessionCleanup(
       name: INACTIVITY_WORKER_NAME,
       workQuery: internal.cleanup.getExpiredTokens,
       workerMutation: internal.cleanup.deleteExpiredTokens,
-      config: LOOP_CONFIG,
     });
   }
   if (
@@ -107,15 +106,9 @@ export async function scheduleSessionCleanup(
       name: MAX_LIFETIME_WORKER_NAME,
       workQuery: internal.cleanup.getSessionsPastMaxLifetime,
       workerMutation: internal.cleanup.deleteSessionsPastMaxLifetime,
-      config: LOOP_CONFIG,
     });
   }
 }
-
-// A ping runs the loop right away. Passed explicitly, not left out, because
-// the batch worker keeps the stored config when a ping passes none, and an
-// earlier version of this module stored the lifetimes here.
-const LOOP_CONFIG = { debounceMs: 0 };
 
 /**
  * Whether a loop can't be trusted to wake up for a new row in time: it was
