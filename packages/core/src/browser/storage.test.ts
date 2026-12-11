@@ -9,7 +9,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   InMemoryStorage,
-  REFRESH_TOKEN_STORAGE_KEY,
   defaultStorage,
   resetInMemoryFallbackWarning,
 } from "./storage.ts";
@@ -21,20 +20,6 @@ const ORIGINAL_WINDOW = Object.getOwnPropertyDescriptor(globalThis, "window");
 
 function setWindow(value: unknown): void {
   (globalThis as { window?: unknown }).window = value;
-}
-
-/** A `localStorage` that holds `entries` and throws `error` on every write. */
-function refusingStorage(entries: Record<string, string>, error: Error) {
-  const keys = Object.keys(entries);
-  return {
-    length: keys.length,
-    key: (index: number) => keys[index] ?? null,
-    getItem: (key: string) => entries[key] ?? null,
-    setItem: () => {
-      throw error;
-    },
-    removeItem: () => {},
-  };
 }
 
 describe("defaultStorage", () => {
@@ -71,42 +56,18 @@ describe("defaultStorage", () => {
 
     expect(defaultStorage()).toBeInstanceOf(InMemoryStorage);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toMatch(/cannot write/);
+    expect(warn.mock.calls[0][0]).toMatch(/browser/);
 
     defaultStorage();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  test("falls back to memory if localStorage refuses a write", () => {
-    const localStorage = refusingStorage(
-      { [`${REFRESH_TOKEN_STORAGE_KEY}_app`]: "token" },
-      new DOMException("Access is denied.", "SecurityError"),
-    );
-    setWindow({ localStorage });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    expect(defaultStorage()).toBeInstanceOf(InMemoryStorage);
-    expect(warn).toHaveBeenCalledTimes(1);
-  });
-
-  test("falls back to memory if a full localStorage holds no session", () => {
-    // The storage has no room for a sign-in's tokens.
-    const localStorage = refusingStorage(
-      { other: "value" },
-      new DOMException("The quota is full.", "QuotaExceededError"),
-    );
-    setWindow({ localStorage });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    expect(defaultStorage()).toBeInstanceOf(InMemoryStorage);
-    expect(warn).toHaveBeenCalledTimes(1);
-  });
-
-  test("uses a full localStorage if it holds a session", () => {
-    const localStorage = refusingStorage(
-      { [`${REFRESH_TOKEN_STORAGE_KEY}_app`]: "token" },
-      new DOMException("The quota is full.", "QuotaExceededError"),
-    );
+  test("uses localStorage if it is full", () => {
+    // A full storage refuses a write, but what it holds can still be read.
+    const localStorage = new InMemoryStorage();
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota is full.", "QuotaExceededError");
+    });
     setWindow({ localStorage });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 

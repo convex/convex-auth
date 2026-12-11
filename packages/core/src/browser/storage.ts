@@ -50,9 +50,6 @@ export class InMemoryStorage implements TokenStorage {
   }
 }
 
-/** The key that {@link defaultStorage} writes to check that storage works. */
-const STORAGE_TEST_KEY = "__convexAuthStorageTest";
-
 let warnedAboutInMemoryFallback = false;
 
 /** Exposed for tests; the warning is otherwise once per process. */
@@ -67,29 +64,17 @@ export function resetInMemoryFallbackWarning(): void {
  */
 export function defaultStorage(): TokenStorage {
   if (typeof window !== "undefined") {
-    let storage: Storage | undefined;
     try {
       // If the browser blocks site data, reading this property throws.
-      storage = window.localStorage;
-      if (storage) {
-        // A browser can also block storage by refusing every write.
-        storage.setItem(STORAGE_TEST_KEY, "1");
-        storage.removeItem(STORAGE_TEST_KEY);
-        return storage;
-      }
-    } catch (error) {
-      // A full storage also refuses the write. If it holds a session, the
-      // session can still be read, so keep using the storage. If it holds
-      // none, a sign-in could not be stored in it.
-      if (isQuotaExceededError(error) && storage && holdsSession(storage)) {
-        return storage;
-      }
+      const storage = window.localStorage;
+      if (storage) return storage;
+    } catch {
       if (!warnedAboutInMemoryFallback) {
         warnedAboutInMemoryFallback = true;
         console.warn(
-          "[convex-auth] This page cannot write to `localStorage`, so the " +
-            "session is being kept in memory and will not survive a page " +
-            "reload.",
+          "[convex-auth] This browser does not let the page use " +
+            "`localStorage`, so the session is being kept in memory and " +
+            "will not survive a page reload.",
         );
       }
       return new InMemoryStorage();
@@ -109,23 +94,6 @@ export function defaultStorage(): TokenStorage {
     }
   }
   return new InMemoryStorage();
-}
-
-// `DOMException` does not extend `Error` in every runtime, so check the name.
-function isQuotaExceededError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "QuotaExceededError"
-  );
-}
-
-/** Whether `storage` holds a refresh token, under any namespace. */
-function holdsSession(storage: Storage): boolean {
-  for (let i = 0; i < storage.length; i++) {
-    if (storage.key(i)?.startsWith(REFRESH_TOKEN_STORAGE_KEY)) return true;
-  }
-  return false;
 }
 
 /**
