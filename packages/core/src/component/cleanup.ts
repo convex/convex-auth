@@ -81,8 +81,7 @@ const MAX_SLEEP_MS = 24 * 60 * 60 * 1000;
  *  * the lifetimes changed, so rows may have expired already, or may expire
  *    sooner than the loop planned;
  *  * the loop watches no row, so it may be fully idle, with nothing to wake
- *    it for the new one;
- *  * the loop was never created (no ping ever reached it).
+ *    it for the new one.
  *
  * A woken loop runs right away, finds what to erase or how long to sleep,
  * and sleeps again.
@@ -111,8 +110,11 @@ export async function scheduleSessionCleanup(
 }
 
 /**
- * Whether a loop can't be trusted to wake up for a new row in time: it was
- * never created, or it watches no row.
+ * Whether a loop can't be trusted to wake up for a new row in time: it
+ * watches no row, so it may be fully idle.
+ *
+ * The loops are created by the ping of the first sign-in or refresh, which
+ * stores the lifetimes and thus always reports them changed.
  *
  * The scan starts at the loop's cursor, as the loop's own does, so it skips
  * the rows that the loop erased. It reads up to the oldest row, thus it
@@ -122,10 +124,6 @@ async function mustWake(
   ctx: MutationCtx,
   name: typeof INACTIVITY_WORKER_NAME | typeof MAX_LIFETIME_WORKER_NAME,
 ): Promise<boolean> {
-  const status = await ctx.runQuery(components.batchWorker.lib.status, {
-    name,
-  });
-  if (status === null) return true;
   const cursor: number =
     (await ctx.runQuery(components.batchWorker.lib.getCursor, { name })) ?? 0;
   const watched =
