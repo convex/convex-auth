@@ -254,6 +254,20 @@
       "types": "./dist/methods/discord/react.d.ts",
       "default": "./dist/methods/discord/react.js"
     },
+    "./methods/x/server": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/methods/x/server.d.ts"
+      },
+      "types": "./dist/methods/x/server.d.ts",
+      "default": "./dist/methods/x/server.js"
+    },
+    "./methods/x/react": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/methods/x/react.d.ts"
+      },
+      "types": "./dist/methods/x/react.d.ts",
+      "default": "./dist/methods/x/react.js"
+    },
     "./components/username/convex.config.js": {
       "convex-auth-internal-types": {
         "types": "./dist/internal-types/components/username/convex.config.d.ts"
@@ -485,7 +499,36 @@
       "types": "./dist/components/discord/_generated/component.d.ts",
       "default": "./dist/components/discord/_generated/component.js"
     },
-    "./components/discord/test": "./src/testing/discord.ts"
+    "./components/discord/test": "./src/testing/discord.ts",
+    "./components/x/convex.config.js": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/x/convex.config.d.ts"
+      },
+      "types": "./dist/components/x/convex.config.d.ts",
+      "default": "./dist/components/x/convex.config.js"
+    },
+    "./components/x/convex.config": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/x/convex.config.d.ts"
+      },
+      "types": "./dist/components/x/convex.config.d.ts",
+      "default": "./dist/components/x/convex.config.js"
+    },
+    "./components/x/_generated/component.js": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/x/_generated/component.d.ts"
+      },
+      "types": "./dist/components/x/_generated/component.d.ts",
+      "default": "./dist/components/x/_generated/component.js"
+    },
+    "./components/x/_generated/component": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/x/_generated/component.d.ts"
+      },
+      "types": "./dist/components/x/_generated/component.d.ts",
+      "default": "./dist/components/x/_generated/component.js"
+    },
+    "./components/x/test": "./src/testing/x.ts"
   },
   "dependencies": {
     "@convex-dev/batch-worker": "^0.3.2",

@@ -11,6 +11,7 @@ import { stubSignInApi } from "../../react/testSignInApi.ts";
 import { useSignInWithDiscord } from "../discord/react.ts";
 import { useSignInWithGithub } from "../github/react.ts";
 import { useSignInWithGoogle } from "../google/react.ts";
+import { useSignInWithX } from "../x/react.ts";
 import {
   useOauth,
   useOauthSignIn,
@@ -66,6 +67,16 @@ const discordApi = {
   ) as OauthProviderApi["startSignIn"],
   completeSignInWithDiscord: makeFunctionReference<"mutation">(
     "auth:completeSignInWithDiscord",
+  ) as OauthProviderApi["completeSignIn"],
+};
+
+/** The part of a generated `api.auth` the X hook reads. */
+const xApi = {
+  startSignInWithX: makeFunctionReference<"mutation">(
+    "auth:startSignInWithX",
+  ) as OauthProviderApi["startSignIn"],
+  completeSignInWithX: makeFunctionReference<"mutation">(
+    "auth:completeSignInWithX",
   ) as OauthProviderApi["completeSignIn"],
 };
 
@@ -281,6 +292,35 @@ describe("OAuth React client", () => {
       providerName: "discord",
       state: "state-3",
       completeSignIn: "auth:completeSignInWithDiscord",
+    });
+  });
+
+  test("useSignInWithX starts a flow with the X references", async () => {
+    stubReactNative();
+    const { result, convexMutation, storage } = renderOAuth(() => ({
+      auth: useAuth(),
+      oauth: useSignInWithX(xApi),
+    }));
+    await waitFor(() => expect(result.current.auth.isLoading).toBe(false));
+    convexMutation.mockResolvedValueOnce({
+      redirect: "https://x.example/auth",
+      state: "state-x",
+    });
+
+    await act(async () => {
+      await result.current.oauth.signIn({
+        redirectTo: "http://localhost/app",
+      });
+    });
+
+    expect(convexMutation).toHaveBeenCalledExactlyOnceWith(
+      xApi.startSignInWithX,
+      { redirectTo: "http://localhost/app" },
+    );
+    expect(readFlow(storage)).toEqual({
+      providerName: "x",
+      state: "state-x",
+      completeSignIn: "auth:completeSignInWithX",
     });
   });
 
