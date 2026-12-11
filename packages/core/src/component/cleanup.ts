@@ -21,7 +21,7 @@ import { v } from "convex/values";
 import { defineBatchWorkerValidators, ping } from "@convex-dev/batch-worker";
 import { components, internal } from "./_generated/api.ts";
 import { internalMutation, internalQuery } from "./_generated/server.ts";
-import type { MutationCtx } from "./_generated/server.ts";
+import type { MutationCtx, QueryCtx } from "./_generated/server.ts";
 import {
   refreshTokenInactivityExpiresAt,
   sessionMaxLifetimeExpiresAt,
@@ -116,35 +116,42 @@ export async function scheduleSessionCleanup(
  * The loops are created by the ping of the first sign-in or refresh, which
  * stores the lifetimes and thus always reports them changed.
  *
- * The scan starts at the loop's cursor, as the loop's own does, so it skips
- * the rows that the loop erased. It reads up to the oldest row, thus it
- * conflicts only with the loop erasing that row.
+ * It reads the same row that the loop sleeps until, from the loop's cursor,
+ * so it skips the rows that the loop erased. It reads up to the oldest row,
+ * thus it conflicts only with the loop erasing that row.
  */
 async function mustWake(
   ctx: MutationCtx,
   name: typeof INACTIVITY_WORKER_NAME | typeof MAX_LIFETIME_WORKER_NAME,
 ): Promise<boolean> {
-  const cursor: number =
-    (await ctx.runQuery(components.batchWorker.lib.getCursor, { name })) ?? 0;
+  const cursor: number | undefined =
+    (await ctx.runQuery(components.batchWorker.lib.getCursor, { name })) ??
+    undefined;
   const watched =
     name === INACTIVITY_WORKER_NAME
-      ? await ctx.db
-          .query("refreshTokens")
-          .withIndex("by_state", (q) =>
-            q
-              .eq("state", "issued")
-              .eq("retiredAt", undefined)
-              .gte("_creationTime", cursor),
-          )
-          .first()
-      : await ctx.db
-          .query("sessions")
-          .withIndex("by_creation_time", (q) => q.gte("_creationTime", cursor))
-          .first();
+      ? await oldestIssuedToken(ctx, cursor)
+      : await oldestSession(ctx, cursor);
   return watched === null;
 }
 
 // --- The inactivity loop ---------------------------------------------------
+
+/**
+ * The oldest issued token at or after the loop's cursor: the next one that
+ * the inactivity loop erases, and the one that it sleeps until. `null` when
+ * the loop watches no token.
+ */
+async function oldestIssuedToken(ctx: QueryCtx, cursor: number | undefined) {
+  return await ctx.db
+    .query("refreshTokens")
+    .withIndex("by_state", (q) =>
+      q
+        .eq("state", "issued")
+        .eq("retiredAt", undefined)
+        .gte("_creationTime", cursor ?? 0),
+    )
+    .first();
+}
 
 const vTokenEvents = v.array(v.object({ id: v.id("refreshTokens") }));
 
@@ -203,15 +210,7 @@ export const getExpiredTokens = internalQuery({
     // Nothing to erase now. Idle the loop until the oldest token is ready to
     // expire, or `MAX_SLEEP_MS`. With no cooldown: no new row can expire
     // before the timeout, thus polling for one would find nothing.
-    const oldest = await ctx.db
-      .query("refreshTokens")
-      .withIndex("by_state", (q) =>
-        q
-          .eq("state", "issued")
-          .eq("retiredAt", undefined)
-          .gte("_creationTime", args.cursor ?? 0),
-      )
-      .first();
+    const oldest = await oldestIssuedToken(ctx, args.cursor);
     if (oldest === null) {
       return { kind: "idle" as const, cooldownMs: 0 };
     }
@@ -280,6 +279,18 @@ export const deleteExpiredTokens = internalMutation({
 
 // --- The max-lifetime loop -------------------------------------------------
 
+/**
+ * The oldest session at or after the loop's cursor: the next one that the
+ * max-lifetime loop erases, and the one that it sleeps until. `null` when
+ * the loop watches no session.
+ */
+async function oldestSession(ctx: QueryCtx, cursor: number | undefined) {
+  return await ctx.db
+    .query("sessions")
+    .withIndex("by_creation_time", (q) => q.gte("_creationTime", cursor ?? 0))
+    .first();
+}
+
 const vSessionEvents = v.array(v.object({ id: v.id("sessions") }));
 
 const maxLifetimeValidators = defineBatchWorkerValidators({
@@ -334,12 +345,7 @@ export const getSessionsPastMaxLifetime = internalQuery({
     }
     // Nothing to erase now. Idle the loop until the oldest session is ready to
     // expire, or `MAX_SLEEP_MS`. No cooldown, as in `getExpiredTokens`.
-    const oldest = await ctx.db
-      .query("sessions")
-      .withIndex("by_creation_time", (q) =>
-        q.gte("_creationTime", args.cursor ?? 0),
-      )
-      .first();
+    const oldest = await oldestSession(ctx, args.cursor);
     if (oldest === null) {
       return { kind: "idle" as const, cooldownMs: 0 };
     }
