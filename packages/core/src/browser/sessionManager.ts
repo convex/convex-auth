@@ -45,6 +45,13 @@ export interface SsrAuthApi {
 
 /** Config common to both session models. */
 interface AuthClientConfigBase {
+  /**
+   * The API for calling the sign-in functions of the sign-in methods.
+   * Defaults to `ambientSignIns.signInApi`. Pass it when the config has no
+   * `ambientSignIns` option. If both are undefined, every call through
+   * {@link AuthClient.signInApi} throws.
+   */
+  signInApi?: AuthSignInApi;
   /** Where tokens are persisted. */
   storage: TokenStorage;
   /** Namespace for storage keys; typically the deployment URL. */
@@ -161,6 +168,22 @@ function replaceUrlKeepingState(url: string): void {
 }
 
 /**
+ * Returns the configured sign-in API, or `ambientSignIns.signInApi` when there
+ * is none. If both are undefined, every call to the returned API throws.
+ */
+function signInApiFor(config: AuthClientConfig): AuthSignInApi {
+  const configured = config.signInApi ?? config.ambientSignIns?.signInApi;
+  if (configured !== undefined) return configured;
+  const missing = (): never => {
+    throw new Error(
+      "[convex-auth] This auth client can't call sign-in functions because " +
+        "its config has no signInApi option.",
+    );
+  };
+  return { mutation: missing, action: missing };
+}
+
+/**
  * Framework-agnostic owner of the auth session on the client.
  *
  * It persists the {@link TokenBundle} from a sign-in, hands out the access
@@ -206,6 +229,7 @@ export class AuthClient {
   #storageListener: ((event: StorageEvent) => void) | null = null;
 
   constructor(config: AuthClientConfig) {
+    this.signInApi = signInApiFor(config);
     this.#storage = new NamespacedStorage(
       config.storage,
       config.storageNamespace,
@@ -276,6 +300,12 @@ export class AuthClient {
     return this.#accessToken;
   }
 
+  /**
+   * The API for calling the sign-in functions of the sign-in methods. It works
+   * for both SPA and SSR. See {@link AuthSignInApi}.
+   */
+  readonly signInApi: AuthSignInApi;
+
   /** @internal */
   get storage(): NamespacedStorage {
     return this.#storage;
@@ -329,7 +359,7 @@ export class AuthClient {
         client: this,
         values: this.#ambientValues.forSignIn(id),
         storage: this.#storage.forSignIn(id),
-        signInApi: ambientSignIns.signInApi,
+        signInApi: this.signInApi,
         convex: ambientSignIns.convex,
         replaceUrl: ambientSignIns.replaceUrl ?? replaceUrlKeepingState,
       });

@@ -9,7 +9,7 @@ import type {
   AuthSignInApi,
 } from "../browser/ambientSignInClient.ts";
 import { useOauth } from "../methods/oauth/react.ts";
-import { useAuthSignInApi } from "./client.tsx";
+import { useAuthClient } from "./client.tsx";
 import { ConvexAuthProvider } from "./index.tsx";
 import { useAmbientSignInValue } from "./methods.ts";
 
@@ -80,7 +80,7 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     const fromSetup: AuthSignInApi[] = [];
     const fromHook: AuthSignInApi[] = [];
     function Capture() {
-      fromHook.push(useAuthSignInApi());
+      fromHook.push(useAuthClient().signInApi);
       return null;
     }
     render(
@@ -110,7 +110,7 @@ describe("ConvexAuthProvider ambient sign-ins", () => {
     const signIn = makeFunctionReference<"mutation">("auth:signInProbe");
     const captured: AuthSignInApi[] = [];
     function Capture() {
-      captured.push(useAuthSignInApi());
+      captured.push(useAuthClient().signInApi);
       return null;
     }
     render(
