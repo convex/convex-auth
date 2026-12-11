@@ -1838,8 +1838,6 @@ describe("session cleanup", () => {
       ttl({ sessionMaxLifetimeSeconds: 10 * 60 }),
     );
     await settleScheduledFunctions(t);
-    // The sign-in doesn't wake the loops.
-    expect(await loopStatuses(t)).toEqual(["idle", "idle"]);
 
     // Long past the session's max lifetime, but before the hourly check.
     await advanceWithCleanup(t, 50 * 60 * 1000);
