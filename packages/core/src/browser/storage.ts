@@ -50,6 +50,9 @@ export class InMemoryStorage implements TokenStorage {
   }
 }
 
+/** The key that {@link defaultStorage} writes to check that storage works. */
+const STORAGE_TEST_KEY = "__convexAuthStorageTest";
+
 let warnedAboutInMemoryFallback = false;
 
 /** Exposed for tests; the warning is otherwise once per process. */
@@ -61,20 +64,41 @@ export function resetInMemoryFallbackWarning(): void {
  * The default storage: the browser's `localStorage` when available, otherwise
  * an {@link InMemoryStorage}. Callers that need cross-tab sessions, React
  * Native, or per-tab sessions should pass their own storage instead.
+ *
+ * Pass the client's storage namespace as `namespace`. If `localStorage` is
+ * full and holds no session for that namespace, the session is kept in memory
+ * so that a sign-in still works. If `namespace` is undefined, a full
+ * `localStorage` stays in use.
  */
-export function defaultStorage(): TokenStorage {
+export function defaultStorage(namespace?: string): TokenStorage {
   if (typeof window !== "undefined") {
+    let storage: Storage | undefined;
     try {
       // If the browser blocks site data, reading this property throws.
-      const storage = window.localStorage;
-      if (storage) return storage;
-    } catch {
+      storage = window.localStorage;
+      if (storage) {
+        // The storage can still refuse a write, like when it is full.
+        storage.setItem(STORAGE_TEST_KEY, "1");
+        storage.removeItem(STORAGE_TEST_KEY);
+        return storage;
+      }
+    } catch (error) {
+      // What a full storage holds can still be read, so keep using it if it
+      // holds the client's session. If it holds none, a sign-in could not be
+      // stored in it. If `namespace` is undefined, this cannot be checked.
+      if (
+        isQuotaExceededError(error) &&
+        storage &&
+        (namespace === undefined || holdsSession(storage, namespace))
+      ) {
+        return storage;
+      }
       if (!warnedAboutInMemoryFallback) {
         warnedAboutInMemoryFallback = true;
         console.warn(
-          "[convex-auth] This browser does not let the page use " +
-            "`localStorage`, so the session is being kept in memory and " +
-            "will not survive a page reload.",
+          "[convex-auth] This page cannot write to `localStorage`, so the " +
+            "session is being kept in memory and will not survive a page " +
+            "reload.",
         );
       }
       return new InMemoryStorage();
@@ -94,6 +118,24 @@ export function defaultStorage(): TokenStorage {
     }
   }
   return new InMemoryStorage();
+}
+
+// `DOMException` does not extend `Error` in every runtime, so check the name.
+function isQuotaExceededError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "QuotaExceededError"
+  );
+}
+
+/**
+ * Whether `storage` holds a session for `namespace`. A session always has an
+ * access token in storage. Under SSR it has no refresh token there.
+ */
+function holdsSession(storage: Storage, namespace: string): boolean {
+  const key = new NamespacedStorage(storage, namespace).key(JWT_STORAGE_KEY);
+  return storage.getItem(key) !== null;
 }
 
 /**
