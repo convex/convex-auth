@@ -45,13 +45,20 @@ export interface SsrAuthApi {
 
 /** Config common to both session models. */
 interface AuthClientConfigBase {
+  /**
+   * The API for calling the sign-in functions of the sign-in methods.
+   * Defaults to `ambientSignIns.signInApi`. Pass it when the config has no
+   * `ambientSignIns` option. If both are undefined, every call through
+   * {@link AuthClient.signInApi} throws.
+   */
+  signInApi?: AuthSignInApi;
   /** Where tokens are persisted. */
   storage: TokenStorage;
   /** Namespace for storage keys; typically the deployment URL. */
   storageNamespace: string;
   /**
-   * An access token to store on {@link AuthClient.init}, typically provided by
-   * an SSR host.
+   * An access token to store when the client starts, typically provided by an
+   * SSR host. It replaces a persisted access token.
    */
   initialAccessToken?: string | null;
   /**
@@ -95,9 +102,9 @@ export interface AuthState {
 
 type Listener = () => void;
 
-/** The state a fresh client reports until {@link AuthClient.init} has loaded
- * the persisted session. Exported so framework bindings can use it as their
- * pre-hydration snapshot. */
+/** The state a fresh client reports until it has loaded the persisted
+ * session. Exported so framework bindings can use it as their pre-hydration
+ * snapshot. */
 export const INITIAL_AUTH_STATE: AuthState = Object.freeze({
   isLoading: true,
   isAuthenticated: false,
@@ -161,6 +168,41 @@ function replaceUrlKeepingState(url: string): void {
 }
 
 /**
+ * Returns the configured sign-in API, or `ambientSignIns.signInApi` when there
+ * is none. If both are undefined, every call to the returned API throws.
+ */
+function signInApiFor(config: AuthClientConfig): AuthSignInApi {
+  const configured = config.signInApi ?? config.ambientSignIns?.signInApi;
+  if (configured !== undefined) return configured;
+  const missing = (): never => {
+    throw new Error(
+      "[convex-auth] This auth client can't call sign-in functions because " +
+        "its config has no signInApi option.",
+    );
+  };
+  return { mutation: missing, action: missing };
+}
+
+/**
+ * Returns the session id of an access token. The token's `sub` claim holds the
+ * session id. Returns `""` when the token has no readable `sub` claim.
+ *
+ * It decodes the token without a check of its signature, because Convex
+ * checks the signature. The id only tells one session from another.
+ */
+export function sessionIdOf(accessToken: string): string {
+  try {
+    const payload = accessToken.split(".")[1] ?? "";
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const { sub } = JSON.parse(atob(padded)) as { sub?: unknown };
+    return typeof sub === "string" ? sub : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Framework-agnostic owner of the auth session on the client.
  *
  * It persists the {@link TokenBundle} from a sign-in, hands out the access
@@ -194,18 +236,26 @@ export class AuthClient {
   #refreshToken: string | null = null;
   #isLoading = true;
   #pendingSignIns = 0;
-  #initialized = false;
+  /** The session load, or null before the client starts. */
+  #firstLoad: Promise<void> | null = null;
   /**
-   * Counts changes to the tokens in memory, so {@link init} can tell when a
-   * change happened during its storage read.
+   * Counts changes to the tokens in memory, so a load or a second read can
+   * tell when a change happened during its storage read.
    */
   #tokenVersion = 0;
+  /**
+   * Counts token writes in progress. A write sets the tokens in memory before
+   * it writes them to storage, so storage is older than memory until the write
+   * ends.
+   */
+  #pendingWrites = 0;
 
   #snapshot: AuthState = INITIAL_AUTH_STATE;
   readonly #listeners = new Set<Listener>();
   #storageListener: ((event: StorageEvent) => void) | null = null;
 
   constructor(config: AuthClientConfig) {
+    this.signInApi = signInApiFor(config);
     this.#storage = new NamespacedStorage(
       config.storage,
       config.storageNamespace,
@@ -260,9 +310,16 @@ export class AuthClient {
    * Subscribe to be notified when the {@link AuthState} changes.
    *
    * Subscribers should call {@link getSnapshot} when notified of a change.
+   *
+   * Subscribing starts the client, the same as {@link init}, so a framework
+   * binding needs no separate call. Subscribe only in the browser, for the
+   * reason {@link init} gives.
    */
   subscribe = (listener: Listener): (() => void) => {
     this.#listeners.add(listener);
+    this.#start().catch((error) => {
+      console.error("[convex-auth] Loading the session failed:", error);
+    });
     return () => this.#listeners.delete(listener);
   };
 
@@ -275,6 +332,12 @@ export class AuthClient {
   getAccessToken(): string | null {
     return this.#accessToken;
   }
+
+  /**
+   * The API for calling the sign-in functions of the sign-in methods. It works
+   * for both SPA and SSR. See {@link AuthSignInApi}.
+   */
+  readonly signInApi: AuthSignInApi;
 
   /** @internal */
   get storage(): NamespacedStorage {
@@ -299,12 +362,12 @@ export class AuthClient {
     return this.#ambientValues.forSignInReader(id);
   }
 
-  /** Ambient sign-in onInit callbacks, run once inside {@link init}. */
+  /** Ambient sign-in onInit callbacks, run when the client first starts. */
   readonly #initCallbacks: Array<{ id: string; callback: () => void }> = [];
 
   /**
    * Run the configured ambient sign-in setups, handing each its scoped
-   * views, and collect their onInit callbacks for {@link init} to run.
+   * views, and collect their onInit callbacks for the first start to run.
    * Throws when a sign-in id is invalid or registered twice.
    */
   #registerAmbientSignIns(
@@ -329,7 +392,7 @@ export class AuthClient {
         client: this,
         values: this.#ambientValues.forSignIn(id),
         storage: this.#storage.forSignIn(id),
-        signInApi: ambientSignIns.signInApi,
+        signInApi: this.signInApi,
         convex: ambientSignIns.convex,
         replaceUrl: ambientSignIns.replaceUrl ?? replaceUrlKeepingState,
       });
@@ -342,26 +405,64 @@ export class AuthClient {
   // --- Lifecycle -----------------------------------------------------------
 
   /**
-   * Run ambient sign-in onInit callbacks, load any persisted session from
-   * storage, and start listening for cross-tab changes (if applicable).
-   * Until this resolves, the client reports `isLoading`.
+   * Starts the client and returns a promise that resolves once the persisted
+   * session has loaded. Until then, the client reports `isLoading`.
    *
-   * Symmetric and repeatable with {@link dispose}. The callbacks and session
-   * load happen once, but the cross-tab listener is (re)attached on every
-   * call, so an `init` after a `dispose` fully restores the client.
+   * Starting attaches the cross-tab storage listener. The first start also
+   * runs the `onInit` callbacks of the ambient sign-ins, stores the
+   * `initialAccessToken` option, and loads the session from storage. Later
+   * starts return the first load's promise. A start after {@link dispose}
+   * also reads storage again in the background.
+   *
+   * The first {@link subscribe} call starts the client too, so most apps
+   * never call `init`.
+   *
+   * Call it only in the browser, because it can store a user's token and a
+   * server can share one auth client across all requests.
    */
-  async init(): Promise<void> {
-    // Attach before the one-time guard so a dispose()/init() cycle re-attaches
-    // the listener rather than skipping it. Idempotent, so repeat calls are
-    // harmless.
-    this.#attachStorageListener();
-    if (this.#initialized) return;
-    this.#initialized = true;
+  init(): Promise<void> {
+    return this.#start();
+  }
+
+  /**
+   * Returns the session load's promise, and attaches the storage listener. If
+   * the client starts again after {@link dispose}, it also reads storage again
+   * once the load is done.
+   */
+  #start(): Promise<void> {
+    const attached = this.#attachStorageListener();
+    if (this.#firstLoad === null) {
+      // The load runs the onInit callbacks before it returns its promise. So
+      // this sets the promise first, and a callback that starts the client
+      // gets this load instead of starting another one.
+      let follow!: (load: Promise<void>) => void;
+      this.#firstLoad = new Promise<void>((resolve) => (follow = resolve));
+      follow(this.#load());
+    } else if (attached) {
+      // Other tabs may have changed the tokens while the listener was
+      // detached. The caller of the load reports a failed load.
+      this.#firstLoad
+        .then(
+          () => this.#reread(),
+          // Keeps a failed first load out of the catch below.
+          () => {},
+        )
+        .catch((error) => {
+          console.error(
+            "[convex-auth] Reading the session again failed:",
+            error,
+          );
+        });
+    }
+    return this.#firstLoad;
+  }
+
+  /** Runs the onInit callbacks, then loads the session from storage. */
+  async #load(): Promise<void> {
     // Run ambient sign-in onInit callbacks before anything observable
     // happens, so a withSignInPending call inside one marks loading before
-    // the session
-    // loads. A callback that throws is logged and skipped, so the others
-    // still run and the session still loads.
+    // the session loads. A callback that throws is logged and skipped, so the
+    // others still run and the session still loads.
     for (const { id, callback } of this.#initCallbacks) {
       try {
         callback();
@@ -389,17 +490,44 @@ export class AuthClient {
       this.#accessToken = accessToken ?? null;
       this.#refreshToken = refreshToken ?? null;
     }
-    this.#log(`init: token is null: ${this.#accessToken === null}`);
+    this.#log(`load: token is null: ${this.#accessToken === null}`);
     this.#isLoading = false;
     this.#notify();
   }
 
   /**
-   * Detach a registered cross-tab storage listener, if applicable.
+   * Reads the tokens from storage again and adopts them, the same way the
+   * storage listener adopts a change from another tab. The client keeps
+   * reporting its session in memory until the read ends, so it shows no
+   * loading state.
+   */
+  async #reread(): Promise<void> {
+    // A write in progress holds newer tokens than storage does.
+    if (this.#pendingWrites > 0) return;
+    const versionBeforeRead = this.#tokenVersion;
+    const [accessToken, refreshToken] = await Promise.all([
+      this.#storage.get(JWT_STORAGE_KEY),
+      this.#storage.get(REFRESH_TOKEN_STORAGE_KEY),
+    ]);
+    // Keep a change made during the read, because it is newer than the stored
+    // tokens.
+    if (this.#tokenVersion !== versionBeforeRead) return;
+    this.#refreshToken = refreshToken ?? null;
+    if ((accessToken ?? null) === this.#accessToken) return;
+    this.#tokenVersion++;
+    this.#accessToken = accessToken ?? null;
+    this.#log(`reread: token is null: ${this.#accessToken === null}`);
+    this.#notify();
+  }
+
+  /**
+   * Detaches the cross-tab storage listener. Call it when tearing the client
+   * down.
    *
-   * Call on teardown. Store subscribers are intentionally left in place — each
-   * is removed via the unsubscribe returned by {@link subscribe} — so a later
-   * {@link init} restores the client without losing its subscribers.
+   * The session and the store subscribers stay, so a disposed client can
+   * start again. A later {@link init} or {@link subscribe} call attaches the
+   * listener again and then reads storage, in case another tab changed the
+   * tokens in the meantime.
    */
   dispose(): void {
     const target = domEventTarget();
@@ -559,16 +687,21 @@ export class AuthClient {
    */
   async #storeTokens(bundle: TokenBundle | null): Promise<void> {
     this.#tokenVersion++;
-    if (bundle === null) {
-      this.#accessToken = null;
-      this.#refreshToken = null;
-      await this.#storage.remove(JWT_STORAGE_KEY);
-      await this.#storage.remove(REFRESH_TOKEN_STORAGE_KEY);
-    } else {
-      this.#accessToken = bundle.accessToken;
-      this.#refreshToken = bundle.refreshToken;
-      await this.#storage.set(JWT_STORAGE_KEY, bundle.accessToken);
-      await this.#storage.set(REFRESH_TOKEN_STORAGE_KEY, bundle.refreshToken);
+    this.#pendingWrites++;
+    try {
+      if (bundle === null) {
+        this.#accessToken = null;
+        this.#refreshToken = null;
+        await this.#storage.remove(JWT_STORAGE_KEY);
+        await this.#storage.remove(REFRESH_TOKEN_STORAGE_KEY);
+      } else {
+        this.#accessToken = bundle.accessToken;
+        this.#refreshToken = bundle.refreshToken;
+        await this.#storage.set(JWT_STORAGE_KEY, bundle.accessToken);
+        await this.#storage.set(REFRESH_TOKEN_STORAGE_KEY, bundle.refreshToken);
+      }
+    } finally {
+      this.#pendingWrites--;
     }
     this.#isLoading = false;
     this.#notify();
@@ -583,20 +716,26 @@ export class AuthClient {
     // this was somehow a client instance configured for SPA use being
     // "upgraded" to SSR use.
     this.#tokenVersion++;
-    this.#refreshToken = null;
-    await this.#storage.remove(REFRESH_TOKEN_STORAGE_KEY);
+    this.#pendingWrites++;
+    try {
+      this.#refreshToken = null;
+      await this.#storage.remove(REFRESH_TOKEN_STORAGE_KEY);
 
-    this.#accessToken = session.accessToken;
-    await this.#storage.set(JWT_STORAGE_KEY, session.accessToken);
+      this.#accessToken = session.accessToken;
+      await this.#storage.set(JWT_STORAGE_KEY, session.accessToken);
+    } finally {
+      this.#pendingWrites--;
+    }
     this.#isLoading = false;
     this.#notify();
   }
 
-  #attachStorageListener(): void {
+  /** Attaches the storage listener. Returns whether it attached one. */
+  #attachStorageListener(): boolean {
     const target = domEventTarget();
     // This null check guards React Native, where cross-tab storage isn't a thing.
-    if (target === null) return;
-    if (this.#storageListener !== null) return;
+    if (target === null) return false;
+    if (this.#storageListener !== null) return false;
     const jwtKey = this.#storage.key(JWT_STORAGE_KEY);
     const refreshKey = this.#storage.key(REFRESH_TOKEN_STORAGE_KEY);
     const listener = (event: StorageEvent) => {
@@ -618,6 +757,7 @@ export class AuthClient {
     };
     target.addEventListener("storage", listener);
     this.#storageListener = listener;
+    return true;
   }
 
   #notify(): void {
