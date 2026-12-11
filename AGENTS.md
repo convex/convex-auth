@@ -9,8 +9,8 @@ This is a pnpm monorepo:
   - The core: sessions and JWTs. It knows no sign-in method.
   - The optional components, which store the data of the sign-in methods:
     `username`, `password`, `email`, `passkey`, `totp`, `anonymous`,
-    `oauth`, `google`, `apple`, `github`, and `discord`. Most of them key
-    their data by an opaque user id. `totp` is a second factor, not part of a
+    `oauth`, `google`, `apple`, `github`, `discord`, and `facebook`. Most of
+    them key their data by an opaque user id. `totp` is a second factor, not part of a
     sign-in method, and the package does not export it for now. The package
     does not export `anonymous` and the generic `oauth` component for now
     either.
@@ -18,7 +18,8 @@ This is a pnpm monorepo:
     for now), `username-password`, `email-password`, `email-magic-link`,
     `username-passkey`, `oauth`
     (only its shared React client is exported for now; the API for custom
-    providers is not), `google`, `apple`, `github`, and `discord`.
+    providers is not), `google`, `apple`, `github`, `discord`, and
+    `facebook`.
 - `packages/password-hash-wasm` — the `password-hash-wasm` package wrapping the argon2id WASM hasher used by the password component. It publishes compiled JavaScript plus declarations from `dist/`, so consumers never typecheck its source. Its `prepack` script builds the Rust/WASM output and then compiles the TypeScript wrapper, which keeps the Rust toolchain a publish-time requirement — `pnpm install` and TypeScript-only work don't need it. `packages/core` depends on the published package, not the workspace one, for the same reason.
 - `packages/jsdoc-typecheck-fixture` — a private Convex app that installs every
   component and sets up every sign-in method. The code examples in the doc
@@ -50,6 +51,8 @@ check:jsdoc`). It is not an example to copy.
     `github` method.
   - `react-discord` wires up the core and the discord component with the
     `discord` method.
+  - `react-facebook` wires up the core and the facebook component with the
+    `facebook` method.
   - `nextjs` is a Next.js (App Router) app with SSR sign-in. It wires up the
     `usernamePassword` and `github` methods.
 
@@ -58,7 +61,7 @@ check:jsdoc`). It is not an example to copy.
 - `component/` — the core Convex component (`auth`): sessions and JWTs.
 - `components/<name>/` — the optional Convex components (`username`,
   `password`, `email`, `passkey`, `totp`, `anonymous`, `oauth`, `google`,
-  `apple`, `github`, `discord`).
+  `apple`, `github`, `discord`, `facebook`).
 - `methods/<method>/` — the sign-in methods, which use one or more
   components: `server.ts` (Convex functions of the app), `react.tsx` or
   `react.ts` (hooks), and the browser code. A method is published at
