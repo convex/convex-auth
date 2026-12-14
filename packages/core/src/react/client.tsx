@@ -23,26 +23,19 @@ import type {
 
 export type { AuthSignInApi };
 
-const ConvexAuthSignInApiContext = createContext<AuthSignInApi | undefined>(
-  undefined,
-);
-
 /**
- * The {@link AuthSignInApi} for the surrounding auth provider.
- *
- * Provider hooks call this to run their sign-in function instead of reaching
- * for `useMutation`/`useAction`, which is what keeps them working under either
- * session model. Throws when used outside an auth provider.
+ * Returns the {@link AuthClient} of the surrounding auth provider. Throws when
+ * used outside an auth provider.
  */
-export function useAuthSignInApi(): AuthSignInApi {
-  const signInApi = useContext(ConvexAuthSignInApiContext);
-  if (signInApi === undefined) {
+export function useAuthClient(): AuthClient {
+  const authClient = useContext(AuthClientContext);
+  if (authClient === undefined) {
     throw new Error(
-      "useAuthSignInApi must be used within a <ConvexAuthProvider> (or, under " +
-        "Next.js, a <ConvexAuthNextjsProvider>).",
+      "Convex Auth hooks must be used within a <ConvexAuthProvider> (or, " +
+        "under Next.js, a <ConvexAuthNextjsProvider>).",
     );
   }
-  return signInApi;
+  return authClient;
 }
 
 // React calls this during SSR and initial hydration — before `init()` has read
@@ -70,8 +63,8 @@ export const ConvexAuthActionsContext = createContext<
 >(undefined);
 
 /**
- * The bound {@link AuthClient}. The sign-in methods read it through
- * `useAmbientSignInValue` in `react/methods.ts`. Apps do not use it.
+ * The {@link AuthClient} of the auth provider. Read it with
+ * {@link useAuthClient}.
  */
 export const AuthClientContext = createContext<AuthClient | undefined>(
   undefined,
@@ -153,12 +146,9 @@ export function SessionWatcher({
  */
 export function AuthProvider({
   authClient,
-  signInApi,
   children,
 }: {
   authClient: AuthClient;
-  /** How provider hooks execute their sign-in functions. See {@link AuthSignInApi}. */
-  signInApi: AuthSignInApi;
   children: ReactNode;
 }) {
   const state = useSyncExternalStore(
@@ -201,13 +191,11 @@ export function AuthProvider({
   return (
     <AuthClientContext.Provider value={authClient}>
       <ConvexAuthInternalContext.Provider value={authState}>
-        <ConvexAuthSignInApiContext.Provider value={signInApi}>
-          <ConvexAuthActionsContext.Provider value={actions}>
-            <ConvexAuthTokenContext.Provider value={state.token}>
-              {children}
-            </ConvexAuthTokenContext.Provider>
-          </ConvexAuthActionsContext.Provider>
-        </ConvexAuthSignInApiContext.Provider>
+        <ConvexAuthActionsContext.Provider value={actions}>
+          <ConvexAuthTokenContext.Provider value={state.token}>
+            {children}
+          </ConvexAuthTokenContext.Provider>
+        </ConvexAuthActionsContext.Provider>
       </ConvexAuthInternalContext.Provider>
     </AuthClientContext.Provider>
   );

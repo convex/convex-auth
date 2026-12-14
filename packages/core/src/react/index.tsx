@@ -121,7 +121,7 @@ export function ConvexAuthProvider({
   ambientSignIns?: AmbientSignInClient[];
   children: ReactNode;
 }) {
-  const { authClient, signInApi } = useMemo(() => {
+  const authClient = useMemo(() => {
     // Refresh and sign-out go over a *separate* HTTP client, not the websocket
     // `client`. A refresh happens while `client` is paused waiting for a token,
     // so calling it through `client` would deadlock on the very handshake the
@@ -129,17 +129,15 @@ export function ConvexAuthProvider({
     const httpClient = new ConvexHttpClient(client.url, {
       logger: client.logger,
     });
-    // Sign-in functions run against the deployment over the same websocket
-    // client as the rest of the app (it isn't paused pre-auth, unlike the
-    // refresh path below), so the response carries the full token bundle for
-    // `setSession` to persist. The same object serves the setups of the
-    // methods here and, via AuthProvider below, the hooks of the methods.
+    // Sign-in functions can go through the websocket client because it is not
+    // paused before the user signs in.
     const signInApi: AuthSignInApi = {
       mutation: (fn, args) => client.mutation(fn, args),
       action: (fn, args) => client.action(fn, args),
     };
     const authClient = new AuthClient({
       mode: "spa",
+      signInApi,
       authApi: {
         refreshSession: (refreshToken) =>
           httpClient.mutation(api.refreshSession, { refreshToken }),
@@ -156,13 +154,13 @@ export function ConvexAuthProvider({
         convex: { mutation: (fn, args) => client.mutation(fn, args) },
       },
     });
-    return { authClient, signInApi };
+    return authClient;
     // `client` identity is what matters. The other props are read once at
     // construction and are not expected to change.
   }, [client]);
 
   return (
-    <AuthProvider authClient={authClient} signInApi={signInApi}>
+    <AuthProvider authClient={authClient}>
       <ConvexProviderWithAuth client={client} useAuth={useAuth}>
         <SessionWatcher isAuthenticated={api.isAuthenticated} />
         {children}
