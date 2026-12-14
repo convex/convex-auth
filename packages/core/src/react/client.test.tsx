@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
 import { useConvexAuth, useQueries } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { ReactNode } from "react";
@@ -74,6 +80,7 @@ function renderAuth(client: AuthClient) {
 
 describe("React bindings", () => {
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -227,6 +234,7 @@ describe("SessionWatcher", () => {
   );
 
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
