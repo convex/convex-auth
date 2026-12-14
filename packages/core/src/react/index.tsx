@@ -135,6 +135,7 @@ export function ConvexAuthProvider({
       mutation: (fn, args) => client.mutation(fn, args),
       action: (fn, args) => client.action(fn, args),
     };
+    const namespace = storageNamespace ?? client.url;
     const authClient = new AuthClient({
       mode: "spa",
       signInApi,
@@ -145,8 +146,8 @@ export function ConvexAuthProvider({
           await httpClient.mutation(api.signOut, { refreshToken });
         },
       },
-      storage: storage ?? defaultStorage(),
-      storageNamespace: storageNamespace ?? client.url,
+      storage: storage ?? defaultStorage(namespace),
+      storageNamespace: namespace,
       ambientSignIns: {
         signIns: ambientSignIns ?? [oauth()],
         signInApi,

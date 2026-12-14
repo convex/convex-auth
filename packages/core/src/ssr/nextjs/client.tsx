@@ -172,7 +172,7 @@ export function ConvexAuthNextjsProvider({
           await postAuth(signOutRoute);
         },
       },
-      storage: storage ?? defaultStorage(),
+      storage: storage ?? defaultStorage(convex.url),
       storageNamespace: convex.url,
       // The SSR host may have refreshed the session, so this is the freshest
       // access token.
