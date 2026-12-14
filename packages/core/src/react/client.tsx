@@ -1,6 +1,10 @@
 "use client";
 
-import { useConvex, useConvexAuth } from "convex/react";
+import {
+  type RequestForQueries,
+  useConvexAuth,
+  useQueries,
+} from "convex/react";
 import {
   ReactNode,
   createContext,
@@ -123,10 +127,11 @@ export function useAuth() {
  * signed-in state, under SSR it clears the cookies holding the dead tokens.
  * On an already-revoked session the Convex `signOut` call is a no-op.
  *
- * Subscribes via `useConvex().watchQuery` rather than `useQuery` so a query
- * error is logged instead of throwing during render and taking down the tree
- * above route-level error boundaries. Meant to be rendered inside
- * `ConvexProviderWithAuth` by both the SPA and the Next.js providers.
+ * Subscribes via `useQueries` rather than `useQuery` so a query error is
+ * returned as an `Error` value and logged instead of throwing during render
+ * and taking down the tree above route-level error boundaries. Meant to be
+ * rendered inside `ConvexProviderWithAuth` by both the SPA and the Next.js
+ * providers.
  */
 export function SessionWatcher({
   isAuthenticated,
@@ -138,30 +143,26 @@ export function SessionWatcher({
     throw new Error("SessionWatcher must be rendered under AuthProvider.");
   }
   const { isAuthenticated: isClientAuthenticated } = useConvexAuth();
-  const convex = useConvex();
   const isAuthenticatedRef = useStableFunctionReference(isAuthenticated);
+  const queries = useMemo((): RequestForQueries => {
+    if (!isClientAuthenticated) return {};
+    return { session: { query: isAuthenticatedRef, args: {} } };
+  }, [isClientAuthenticated, isAuthenticatedRef]);
+  const hasLiveSession: unknown = useQueries(queries).session;
   const signingOut = useRef(false);
   useEffect(() => {
     if (!isClientAuthenticated) {
       signingOut.current = false;
-      return;
+    } else if (hasLiveSession instanceof Error) {
+      console.error(
+        "[convex-auth] The isAuthenticated query failed:",
+        hasLiveSession,
+      );
+    } else if (hasLiveSession === false && !signingOut.current) {
+      signingOut.current = true;
+      void authClient.signOut();
     }
-    const watch = convex.watchQuery(isAuthenticatedRef, {});
-    const check = () => {
-      if (signingOut.current) return;
-      try {
-        if (watch.localQueryResult() === false) {
-          signingOut.current = true;
-          void authClient.signOut();
-        }
-      } catch (error) {
-        console.error("[convex-auth] The isAuthenticated query failed:", error);
-      }
-    };
-    const unsubscribe = watch.onUpdate(check);
-    check();
-    return unsubscribe;
-  }, [isClientAuthenticated, convex, isAuthenticatedRef, authClient]);
+  }, [isClientAuthenticated, hasLiveSession, authClient]);
   return null;
 }
 
