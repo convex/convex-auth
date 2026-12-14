@@ -16,6 +16,10 @@
 //   - Each entry with a `types` target has the `convex-auth-internal-types`
 //     condition first, pointing to the same file in `dist/internal-types/`.
 //
+// It also typechecks the `./test` and `./components/*/test` entrypoints that
+// ship as raw TypeScript source under strict consumer options, because
+// `skipLibCheck: true` does not skip `.ts` files in `node_modules`.
+//
 // Usage: pnpm check:declarations
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -26,6 +30,7 @@ import ts from "typescript";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const coreDir = join(root, "packages", "core");
 const distDir = join(coreDir, "dist");
+const srcDir = join(coreDir, "src");
 const internalCondition = "convex-auth-internal-types";
 
 const errors: string[] = [];
@@ -83,7 +88,7 @@ function declarationFiles(dir: string): string[] {
 
 // The options of a typical consumer. No `types`: the declarations must not
 // need `@types/node` or `vite/client`.
-const program = ts.createProgram(declarationFiles(distDir), {
+const consumerOptions: ts.CompilerOptions = {
   module: ts.ModuleKind.NodeNext,
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
   target: ts.ScriptTarget.ESNext,
@@ -93,27 +98,56 @@ const program = ts.createProgram(declarationFiles(distDir), {
   noEmit: true,
   allowImportingTsExtensions: true,
   types: [],
-  skipLibCheck: false,
-});
+};
 
 // The declarations of some dependencies (for example `next`) do not
-// typecheck on their own. Only the files in `dist/` are reported.
-const diagnostics = program
-  .getSourceFiles()
-  .filter((file) => resolve(file.fileName).startsWith(distDir + sep))
-  .flatMap((file) => [
-    ...program.getSyntacticDiagnostics(file),
-    ...program.getSemanticDiagnostics(file),
-  ]);
-if (diagnostics.length > 0) {
-  errors.push(
-    ts.formatDiagnostics(diagnostics, {
-      getCanonicalFileName: (fileName) => fileName,
-      getCurrentDirectory: () => root,
-      getNewLine: () => "\n",
-    }),
-  );
+// typecheck on their own. Only files under `rootDir` are reported.
+function checkFiles(
+  files: string[],
+  rootDir: string,
+  extraOptions: ts.CompilerOptions,
+) {
+  const program = ts.createProgram(files, {
+    ...consumerOptions,
+    ...extraOptions,
+  });
+  const diagnostics = program
+    .getSourceFiles()
+    .filter((file) => resolve(file.fileName).startsWith(rootDir + sep))
+    .flatMap((file) => [
+      ...program.getSyntacticDiagnostics(file),
+      ...program.getSemanticDiagnostics(file),
+    ]);
+  if (diagnostics.length > 0) {
+    errors.push(
+      ts.formatDiagnostics(diagnostics, {
+        getCanonicalFileName: (fileName) => fileName,
+        getCurrentDirectory: () => root,
+        getNewLine: () => "\n",
+      }),
+    );
+  }
 }
+
+checkFiles(declarationFiles(distDir), distDir, { skipLibCheck: false });
+
+// The `./test` and `./components/*/test` exports ship as TypeScript source,
+// so consumers' `tsc` checks them even with `skipLibCheck: true`. Typecheck
+// them under strict consumer options so they don't break strict projects.
+const exportedSourceFiles = [
+  ...new Set(
+    Object.values(pkg.exports)
+      .flatMap(targetPaths)
+      .filter((path) => path.endsWith(".ts") && !path.endsWith(".d.ts"))
+      .map((path) => join(coreDir, path)),
+  ),
+];
+checkFiles(exportedSourceFiles, srcDir, {
+  verbatimModuleSyntax: true,
+  noUncheckedIndexedAccess: true,
+  exactOptionalPropertyTypes: true,
+  skipLibCheck: true,
+});
 
 if (errors.length > 0) {
   console.error(errors.join("\n"));
