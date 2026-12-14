@@ -19,9 +19,10 @@
  * 1. **Setup**: runs synchronously while the `AuthClient` is constructed.
  *    Register actions and set starting values in `ctx.values` here, so they
  *    exist before the app's first render reads them.
- * 2. **Init**: the optional returned `onInit` runs inside the client's
- *    `init()`, once per client instance, before the persisted session
- *    loads. Side-effectful work belongs here (e.g. handling an OAuth
+ * 2. **Init**: the optional returned `onInit` runs once per client instance,
+ *    when the client first starts and before the persisted session loads.
+ *    The client starts on its first `init()` or `subscribe()` call.
+ *    Side-effectful work belongs here (e.g. handling an OAuth
  *    callback URL). Call `withSignInPending` synchronously in `onInit`
  *    around a sign-in completion, so the auth state reports loading rather
  *    than briefly signed out.
