@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { vAppleProfile } from "@convex-dev/auth/methods/apple/server";
+import { vClaudeProfile } from "@convex-dev/auth/methods/claude/server";
 import { vDiscordProfile } from "@convex-dev/auth/methods/discord/server";
 import { vGithubProfile } from "@convex-dev/auth/methods/github/server";
 import { vGoogleProfile } from "@convex-dev/auth/methods/google/server";
@@ -89,6 +90,17 @@ export const createUserDiscord = internalMutation({
     method: v.object({
       name: v.literal("discord"),
       profile: vDiscordProfile,
+    }),
+  },
+  returns: v.id("users"),
+  handler: async (ctx) => await ctx.db.insert("users", {}),
+});
+
+export const createUserClaude = internalMutation({
+  args: {
+    method: v.object({
+      name: v.literal("claude"),
+      profile: vClaudeProfile,
     }),
   },
   returns: v.id("users"),

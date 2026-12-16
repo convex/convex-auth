@@ -261,6 +261,7 @@ export type CallbackRequestParams = {
   code: string | null;
   error: string | null;
   errorDescription: string | null;
+  iss?: string | null;
 };
 
 /** What every component's claimed authorization request has in common. */
@@ -334,6 +335,12 @@ export async function runCallback<Request extends ClaimedRequest>(options: {
    * standard `access_denied` that is always handled.
    */
   extraDeniedErrorCodes?: string[];
+  /**
+   * Accepted RFC 9207 `iss` callback parameters. When set, the callback must
+   * include a matching `iss` parameter before the authorization request is
+   * claimed.
+   */
+  callbackIssuers?: string[];
   /** The status used by redirects back to the app. */
   redirectStatus: RedirectStatus;
 }): Promise<Response> {
@@ -342,6 +349,23 @@ export async function runCallback<Request extends ClaimedRequest>(options: {
   // Without state we can't identify the flow.
   if (params.state === null) {
     return invalidCallbackResponse(options.path, "no state parameter");
+  }
+
+  // RFC 9207: verify the callback issuer before claiming state so a spoofed
+  // callback cannot burn a legitimate user's flow.
+  if (options.callbackIssuers !== undefined) {
+    if (
+      params.iss === null ||
+      params.iss === undefined ||
+      !options.callbackIssuers.includes(params.iss)
+    ) {
+      return invalidCallbackResponse(
+        options.path,
+        params.iss
+          ? `unexpected issuer "${params.iss}"`
+          : "missing iss parameter",
+      );
+    }
   }
 
   // Claiming is atomic (find + delete in one mutation), so a replayed or
