@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  type RequestForQueries,
-  useConvexAuth,
-  useQueries,
-} from "convex/react";
+import { useConvexAuth, useQuery_experimental } from "convex/react";
 import {
   ReactNode,
   createContext,
@@ -12,7 +8,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useSyncExternalStore,
 } from "react";
 import type { AuthSignInApi } from "../browser/ambientSignInClient.ts";
@@ -25,7 +20,6 @@ import type {
   SlimTokenBundle,
   TokenBundle,
 } from "../lib/types.ts";
-import { useStableFunctionReference } from "./functionReference.ts";
 
 export type { AuthSignInApi };
 
@@ -127,11 +121,11 @@ export function useAuth() {
  * signed-in state, under SSR it clears the cookies holding the dead tokens.
  * On an already-revoked session the Convex `signOut` call is a no-op.
  *
- * Subscribes via `useQueries` rather than `useQuery` so a query error is
- * returned as an `Error` value and logged instead of throwing during render
- * and taking down the tree above route-level error boundaries. Meant to be
- * rendered inside `ConvexProviderWithAuth` by both the SPA and the Next.js
- * providers.
+ * Subscribes via `useQuery_experimental` rather than `useQuery` so a query
+ * error is returned as `{ status: "error", error }` and logged instead of
+ * throwing during render and taking down the tree above route-level error
+ * boundaries. Meant to be rendered inside `ConvexProviderWithAuth` by both
+ * the SPA and the Next.js providers.
  */
 export function SessionWatcher({
   isAuthenticated,
@@ -143,26 +137,20 @@ export function SessionWatcher({
     throw new Error("SessionWatcher must be rendered under AuthProvider.");
   }
   const { isAuthenticated: isClientAuthenticated } = useConvexAuth();
-  const isAuthenticatedRef = useStableFunctionReference(isAuthenticated);
-  const queries = useMemo((): RequestForQueries => {
-    if (!isClientAuthenticated) return {};
-    return { session: { query: isAuthenticatedRef, args: {} } };
-  }, [isClientAuthenticated, isAuthenticatedRef]);
-  const hasLiveSession: unknown = useQueries(queries).session;
-  const signingOut = useRef(false);
+  const result = useQuery_experimental({
+    query: isAuthenticated,
+    args: isClientAuthenticated ? {} : "skip",
+  });
+  const revoked = result.status === "success" && result.data === false;
   useEffect(() => {
-    if (!isClientAuthenticated) {
-      signingOut.current = false;
-    } else if (hasLiveSession instanceof Error) {
-      console.error(
-        "[convex-auth] The isAuthenticated query failed:",
-        hasLiveSession,
-      );
-    } else if (hasLiveSession === false && !signingOut.current) {
-      signingOut.current = true;
-      void authClient.signOut();
+    if (revoked) void authClient.signOut();
+  }, [revoked, authClient]);
+  const error = result.status === "error" ? result.error : undefined;
+  useEffect(() => {
+    if (error) {
+      console.error("[convex-auth] The isAuthenticated query failed:", error);
     }
-  }, [isClientAuthenticated, hasLiveSession, authClient]);
+  }, [error]);
   return null;
 }
 
