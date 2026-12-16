@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api.ts";
+import { registerAttestationSigner } from "../../lib/attestationSigner.fixture.ts";
+import {
+  NEW_USER_ATTESTATION,
+  AUTHENTICATED_USER_ATTESTATION,
+} from "../../lib/attestationKinds.ts";
+import { decodeJwt } from "jose";
 import { toArrayBuffer } from "./helpers.ts";
 import { MAX_PASSKEY_NAME_LENGTH } from "./validation.ts";
 import { CHALLENGE_TTL_MS } from "./constants.ts";
@@ -16,6 +22,8 @@ import {
   toBase64URL,
 } from "@convex-dev/passkey-test-authenticator";
 import {
+  authenticatedUserAttestation,
+  newUserAttestation,
   expectProtocolError,
   expectSameBytes,
   register,
@@ -83,11 +91,14 @@ async function registrationArgs(
     includeCredential?: boolean;
     challenge?: ArrayBuffer;
     startUserId?: string | null;
+    // The new-user attestation of a new-user ceremony. By default, `finish`
+    // signs one as the core.
+    newUser?: string;
   } = {},
 ) {
-  const credential = options.credential ?? (await generateES256Credential());
   const startUserId =
     options.startUserId !== undefined ? options.startUserId : userId;
+  const credential = options.credential ?? (await generateES256Credential());
   let challenge: ArrayBuffer;
   let userHandle: ArrayBuffer | null;
   if (options.challenge !== undefined) {
@@ -100,7 +111,10 @@ async function registrationArgs(
       startUserId === null
         ? await t.mutation(api.registration.startRegistrationForNewUser, {})
         : await t.mutation(api.registration.startRegistrationForExistingUser, {
-            verifiedUserId: startUserId,
+            authenticatedUser: await authenticatedUserAttestation(
+              t,
+              startUserId,
+            ),
           });
     challenge = started.challenge;
     userHandle = started.userHandle;
@@ -129,16 +143,13 @@ async function registrationArgs(
     }),
   });
   const args = buildArgs();
-  const finish = (extra: { transports?: string[] } = {}) =>
+  const finish = async (extra: { transports?: string[] } = {}) =>
     startUserId === null
-      ? t.mutation(
-          api.registration._internal_dangerous_finishRegistrationForNewUser,
-          {
-            ...buildArgs(extra),
-            newUserId: userId,
-          },
-        )
-      : t.mutation(
+      ? await t.mutation(api.registration.finishRegistrationForNewUser, {
+          ...buildArgs(extra),
+          newUser: options.newUser ?? (await newUserAttestation(t, userId)),
+        })
+      : await t.mutation(
           api.registration
             ._internal_dangerous_finishRegistrationForExistingUser,
           {
@@ -221,11 +232,24 @@ describe("startRegistrationForNewUser", () => {
 });
 
 describe("startRegistrationForExistingUser", () => {
+  test("refuses a token that is not an authenticated-user attestation, and writes nothing", async () => {
+    const t = setup();
+    await expect(
+      t.mutation(api.registration.startRegistrationForExistingUser, {
+        authenticatedUser: await newUserAttestation(t, "user1"),
+      }),
+    ).rejects.toThrow("Invalid attestation");
+    expect(
+      await t.run((ctx) => ctx.db.query("challenges").collect()),
+    ).toHaveLength(0);
+    expect(await handleRows(t)).toHaveLength(0);
+  });
+
   test("stores an anonymous registration row with a 32-byte challenge", async () => {
     const t = setup();
     const { challenge } = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
     expect(new Uint8Array(challenge).length).toBe(32);
     const rows = await t.run((ctx) => ctx.db.query("challenges").collect());
@@ -243,7 +267,7 @@ describe("startRegistrationForExistingUser", () => {
     const t = setup();
     const { userHandle } = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
     const handles = await handleRows(t);
     expect(handles).toHaveLength(1);
@@ -255,11 +279,11 @@ describe("startRegistrationForExistingUser", () => {
     const t = setup();
     const first = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
     const second = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
 
     expectSameBytes(second.userHandle, first.userHandle);
@@ -284,11 +308,11 @@ describe("startRegistrationForExistingUser", () => {
     const t = setup();
     const first = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
     const second = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user2" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user2") },
     );
 
     expect(new Uint8Array(second.userHandle)).not.toEqual(
@@ -305,7 +329,7 @@ describe("startRegistrationForExistingUser", () => {
     );
     const started = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
 
     expect(new Uint8Array(started.userHandle)).not.toEqual(
@@ -324,7 +348,7 @@ describe("startRegistrationForExistingUser", () => {
     await register(t, "user2");
     const { excludeCredentials } = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
     const ids = excludeCredentials.map(({ id }) =>
       Array.from(new Uint8Array(id)).join(","),
@@ -339,7 +363,7 @@ describe("startRegistrationForExistingUser", () => {
     await register(t, "user1");
     const { excludeCredentials } = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user2" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user2") },
     );
     expect(excludeCredentials).toEqual([]);
   });
@@ -350,7 +374,7 @@ describe("startRegistrationForExistingUser", () => {
     const withoutTransports = await register(t, "user1");
     const { excludeCredentials } = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
 
     const byId = new Map(
@@ -374,11 +398,11 @@ describe("startRegistrationForExistingUser", () => {
     const restore = collideHandles();
     try {
       await t.mutation(api.registration.startRegistrationForExistingUser, {
-        verifiedUserId: "user1",
+        authenticatedUser: await authenticatedUserAttestation(t, "user1"),
       });
       await expect(
         t.mutation(api.registration.startRegistrationForExistingUser, {
-          verifiedUserId: "user2",
+          authenticatedUser: await authenticatedUserAttestation(t, "user2"),
         }),
       ).rejects.toThrow("collides with an existing handle");
     } finally {
@@ -389,6 +413,37 @@ describe("startRegistrationForExistingUser", () => {
 });
 
 describe("finishRegistrationForNewUser", () => {
+  test("attests the new user", async () => {
+    const t = setup();
+    const { finish } = await registrationArgs(t, "user1", {
+      startUserId: null,
+    });
+    const result = await finish();
+    if (!result.success || !("authenticatedUser" in result)) {
+      throw new Error("expected an attestation");
+    }
+    expect(decodeJwt(result.authenticatedUser as string)).toMatchObject({
+      aud: AUTHENTICATED_USER_ATTESTATION.audience,
+      userId: "user1",
+    });
+  });
+
+  test("refuses a new-user attestation that the core did not sign", async () => {
+    const t = setup();
+    const newUser = await registerAttestationSigner(t, "authOther").attest(
+      NEW_USER_ATTESTATION,
+      { userId: "user1" },
+    );
+    const { finish } = await registrationArgs(t, "user1", {
+      startUserId: null,
+      newUser,
+    });
+    await expect(finish()).rejects.toThrow("the core did not sign it");
+    expect(await t.run((ctx) => ctx.db.query("passkeys").collect())).toEqual(
+      [],
+    );
+  });
+
   test("stores the passkey and links the handle to the verified user", async () => {
     const t = setup();
     const { credential, userHandle, finish } = await registrationArgs(
@@ -401,7 +456,7 @@ describe("finishRegistrationForNewUser", () => {
 
     const passkeys = await t.run((ctx) => ctx.db.query("passkeys").collect());
     expect(passkeys).toHaveLength(1);
-    expect(result).toEqual({ success: true, passkeyId: passkeys[0]._id });
+    expect(result).toMatchObject({ success: true, passkeyId: passkeys[0]._id });
     expect(passkeys[0].userId).toBe("user1");
     expect(passkeys[0].counter).toBe(5);
     expectSameBytes(passkeys[0].credentialId, credential.credentialId);
@@ -417,15 +472,13 @@ describe("finishRegistrationForNewUser", () => {
     const { args } = await registrationArgs(t, "user1", {
       startUserId: "user1",
     });
+    const newUser = await newUserAttestation(t, "user1");
     await expectProtocolError(
       () =>
-        t.mutation(
-          api.registration._internal_dangerous_finishRegistrationForNewUser,
-          {
-            ...args,
-            newUserId: "user1",
-          },
-        ),
+        t.mutation(api.registration.finishRegistrationForNewUser, {
+          ...args,
+          newUser,
+        }),
       "the ceremony comes from `existingUser`",
     );
     expect(await t.run((ctx) => ctx.db.query("passkeys").collect())).toEqual(
@@ -1238,7 +1291,7 @@ describe("deletePasskey", () => {
     expect(handles[0].userId).toBe("user1");
     const next = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
     expectSameBytes(next.userHandle, handle.handle);
   });
@@ -1322,7 +1375,7 @@ describe("deleteUser", () => {
     await register(t, "user1");
     // An in-flight ceremony that adds a passkey to the user.
     await t.mutation(api.registration.startRegistrationForExistingUser, {
-      verifiedUserId: "user1",
+      authenticatedUser: await authenticatedUserAttestation(t, "user1"),
     });
 
     await t.mutation(api.registration.deleteUser, { userId: "user1" });
@@ -1380,7 +1433,7 @@ describe("deleteUser", () => {
 
     const second = await t.mutation(
       api.registration.startRegistrationForExistingUser,
-      { verifiedUserId: "user1" },
+      { authenticatedUser: await authenticatedUserAttestation(t, "user1") },
     );
     expect(new Uint8Array(second.userHandle)).not.toEqual(
       new Uint8Array(first.handle),
