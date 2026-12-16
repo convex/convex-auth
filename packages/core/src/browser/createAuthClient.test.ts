@@ -13,7 +13,7 @@ import {
 } from "./storage.ts";
 
 const URL = "https://happy-animal-123.convex.cloud";
-// Matches NamespacedStorage's `replace(/[^a-zA-Z0-9]/g, "")`.
+// The suffix that NamespacedStorage adds to storage keys for URL.
 const SUFFIX = "httpshappyanimal123convexcloud";
 
 const API = {
