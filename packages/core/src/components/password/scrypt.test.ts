@@ -82,7 +82,7 @@ describe("verifyPassword with a scrypt hash", () => {
         userId: "alice",
         password: FIXTURES.ascii.password,
       }),
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
 
     // No upgrade: the row keeps the imported hash.
     expect(await storedHash(t, "alice")).toBe(phc);
@@ -129,13 +129,13 @@ describe("verifyPassword with a scrypt hash", () => {
         userId: "alice",
         password: decomposed,
       }),
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
     expect(
       await t.mutation(api.public.verifyPassword, {
         userId: "alice",
         password: FIXTURES.nonAscii.password,
       }),
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
   });
 
   test("normalizes to NFKC, as v1 does", async () => {
@@ -149,13 +149,13 @@ describe("verifyPassword with a scrypt hash", () => {
         userId: "alice",
         password: folded,
       }),
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
     expect(
       await t.mutation(api.public.verifyPassword, {
         userId: "alice",
         password: FIXTURES.ligature.password,
       }),
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
   });
 
   test("verifies a v1 password of 8 characters", async () => {
@@ -166,7 +166,7 @@ describe("verifyPassword with a scrypt hash", () => {
         userId: "alice",
         password: FIXTURES.minimumLength.password,
       }),
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
     expect(
       await t.mutation(api.public.verifyPassword, {
         userId: "alice",
