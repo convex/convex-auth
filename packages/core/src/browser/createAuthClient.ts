@@ -1,6 +1,6 @@
 /**
- * The factory for an {@link AuthClient} that keeps the session in the app's
- * own storage.
+ * The factory for an {@link AuthClient} in SPA mode, where the client holds
+ * the refresh token.
  *
  * @module
  */
@@ -14,12 +14,7 @@ import type {
 import { AuthClient } from "./sessionManager.ts";
 import { defaultStorage, type TokenStorage } from "./storage.ts";
 
-/**
- * Returns an auth client that keeps the session in the app's own storage,
- * with the given ambient sign-ins.
- *
- * @internal
- */
+/** @internal */
 export function buildSpaAuthClient(
   options: {
     convex: ConvexReactClient;
@@ -31,10 +26,9 @@ export function buildSpaAuthClient(
 ): AuthClient {
   const { api, convex } = options;
   const url = convex.url;
-  // Refresh and sign-out go over a *separate* HTTP client, not the websocket
-  // `convex` client. A refresh happens while `convex` is paused waiting for a
-  // token, so calling it through `convex` would deadlock on the very handshake
-  // the refresh is meant to satisfy.
+  // Refresh and sign-out use their own HTTP client. The websocket client
+  // pauses while it waits for a token, so a refresh sent over it would
+  // deadlock.
   const httpClient = new ConvexHttpClient(url, { logger: convex.logger });
   // Sign-in functions can go through the websocket client because it is not
   // paused before the user signs in.

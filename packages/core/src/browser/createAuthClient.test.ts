@@ -40,8 +40,9 @@ function stubConvex(
 }
 
 /**
- * Stubs the global `fetch` with a mock that returns a given value and log
- * lines as a Convex HTTP response.
+ * Replaces the global `fetch` with a mock and returns the mock. The mock
+ * answers with a successful Convex response that holds the given value and
+ * log lines.
  */
 function stubDeployment(value: unknown, logLines: string[] = []) {
   const fetchMock = vi.fn(
@@ -55,7 +56,10 @@ function stubDeployment(value: unknown, logLines: string[] = []) {
   return fetchMock;
 }
 
-/** Returns an ambient sign-in that saves the context its setup gets. */
+/**
+ * Returns an ambient sign-in whose setup saves its context to the given
+ * array.
+ */
 function captureContext(contexts: AmbientSignInContext[]): AmbientSignInClient {
   return {
     id: "probe",
@@ -170,7 +174,7 @@ describe("buildSpaAuthClient", () => {
     expect(contexts).toHaveLength(1);
   });
 
-  test("ambient sign-ins call other mutations through the Convex client", async () => {
+  test("ambient sign-ins call mutations other than sign-in functions through the Convex client", async () => {
     const contexts: AmbientSignInContext[] = [];
     const { convex, mutation } = stubConvex();
     buildSpaAuthClient({ convex, api: API, storage: new InMemoryStorage() }, [
@@ -212,7 +216,7 @@ describe("buildSpaAuthClient", () => {
     expect(auth.getAccessToken()).toBe("access-1");
   });
 
-  test("keys the session by the storageNamespace option if given", async () => {
+  test("keys the session by the storageNamespace option if it is given", async () => {
     const storage = new InMemoryStorage();
     storage.setItem(`${JWT_STORAGE_KEY}_custom`, "access-1");
     const auth = buildSpaAuthClient(
