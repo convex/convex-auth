@@ -143,6 +143,8 @@ export function SessionWatcher({
  * Binds an {@link AuthClient} to React and provides the auth, actions, and
  * token contexts. Rendered by `ConvexAuthProvider` around
  * `ConvexProviderWithAuth`.
+ *
+ * Subscribing starts the client.
  */
 export function AuthProvider({
   authClient,
@@ -158,11 +160,9 @@ export function AuthProvider({
   );
 
   useEffect(() => {
-    // In StrictMode (dev) React runs this mount → cleanup → mount on the same
-    // client instance, so it is init'd, disposed, then init'd again. That's
-    // fine because init()/dispose() are symmetric, and the second init()
-    // re-attaches the cross-tab listener the dispose() removed.
-    void authClient.init();
+    // StrictMode (dev) runs this cleanup and then mounts again with the same
+    // client. On that mount, AuthProvider subscribes again, and subscribing
+    // attaches the cross-tab listener again.
     return () => authClient.dispose();
   }, [authClient]);
 
