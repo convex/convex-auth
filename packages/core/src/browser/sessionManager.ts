@@ -406,9 +406,11 @@ export class AuthClient {
       // The load runs the onInit callbacks before it returns its promise. So
       // this sets the promise first, and a callback that starts the client
       // gets this load instead of starting another one.
-      let follow!: (load: Promise<void>) => void;
-      this.#firstLoad = new Promise<void>((resolve) => (follow = resolve));
-      follow(this.#load());
+      let resolveFirstLoad!: (load: Promise<void>) => void;
+      this.#firstLoad = new Promise<void>(
+        (resolve) => (resolveFirstLoad = resolve),
+      );
+      resolveFirstLoad(this.#load());
     }
     return this.#firstLoad;
   }
