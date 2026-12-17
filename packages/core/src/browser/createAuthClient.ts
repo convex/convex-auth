@@ -1,12 +1,13 @@
 /**
- * The factory for an {@link AuthClient} in SPA mode, where the client holds
+ * The factories for an {@link AuthClient} in SPA mode, where the client holds
  * the refresh token.
  *
  * @module
  */
 import { ConvexHttpClient } from "convex/browser";
 import type { ConvexReactClient } from "convex/react";
-import type { ConvexAuthApi } from "../lib/types.ts";
+import { oauth } from "../methods/oauth/client.ts";
+import type { ConvexAuthApi, IsAuthenticatedFn } from "../lib/types.ts";
 import type {
   AmbientSignInClient,
   AuthSignInApi,
@@ -14,16 +15,80 @@ import type {
 import { AuthClient } from "./sessionManager.ts";
 import { defaultStorage, type TokenStorage } from "./storage.ts";
 
+/** Options for {@link createAuthClient}. */
+export type CreateAuthClientOptions = {
+  /** The app's `ConvexReactClient`. */
+  convex: ConvexReactClient;
+  /**
+   * References to the app's `refreshSession` and `signOut` mutations and its
+   * `isAuthenticated` query. Most apps pass `api.auth`.
+   */
+  api: ConvexAuthApi;
+  /**
+   * The storage for the session. Defaults to `localStorage`, or to memory
+   * where there is no `localStorage`.
+   *
+   * The memory default signs the user out each time the app closes, so pass
+   * a persistent storage where there is no `localStorage`. For example, with
+   * Expo:
+   *
+   * ```ts
+   * import * as SecureStore from "expo-secure-store";
+   *
+   * const secureStorage = {
+   *   getItem: SecureStore.getItemAsync,
+   *   setItem: SecureStore.setItemAsync,
+   *   removeItem: SecureStore.deleteItemAsync,
+   * };
+   * ```
+   */
+  storage?: TokenStorage;
+  /**
+   * The namespace for storage keys. Two clients with the same namespace
+   * share a session. Non-alphanumeric characters are ignored. Defaults to
+   * the deployment URL.
+   */
+  storageNamespace?: string;
+};
+
+/**
+ * An {@link AuthClient} whose `convex` and `isAuthenticatedQuery` properties
+ * are always set.
+ */
+export type ConvexAuthClient = AuthClient & {
+  readonly convex: ConvexReactClient;
+  readonly isAuthenticatedQuery: IsAuthenticatedFn;
+};
+
+/**
+ * Returns an auth client for the `auth` prop of `ConvexAuthProvider`.
+ *
+ * Create the auth client once, outside React:
+ *
+ * ```ts
+ * import { createAuthClient } from "@convex-dev/auth/react";
+ * import { ConvexReactClient } from "convex/react";
+ * import { api } from "../convex/_generated/api";
+ *
+ * const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL!);
+ * const auth = createAuthClient({ convex, api: api.auth });
+ * ```
+ *
+ * The client starts on its first `subscribe` or `init` call. It loads the
+ * session from storage once, then follows changes from other tabs until its
+ * `dispose` method is called.
+ */
+export function createAuthClient(
+  options: CreateAuthClientOptions,
+): ConvexAuthClient {
+  return buildSpaAuthClient(options, [oauth()]);
+}
+
 /** @internal */
 export function buildSpaAuthClient(
-  options: {
-    convex: ConvexReactClient;
-    api: ConvexAuthApi;
-    storage?: TokenStorage;
-    storageNamespace?: string;
-  },
+  options: CreateAuthClientOptions,
   ambientSignIns: ReadonlyArray<AmbientSignInClient>,
-): AuthClient {
+): ConvexAuthClient {
   const { api, convex } = options;
   const url = convex.url;
   // Refresh and sign-out use their own HTTP client. The websocket client
@@ -38,6 +103,8 @@ export function buildSpaAuthClient(
   };
   const authClient = new AuthClient({
     mode: "spa",
+    convex,
+    isAuthenticatedQuery: api.isAuthenticated,
     signInApi,
     authApi: {
       refreshSession: (refreshToken) =>
@@ -55,5 +122,7 @@ export function buildSpaAuthClient(
       convex: { mutation: (fn, args) => convex.mutation(fn, args) },
     },
   });
-  return authClient;
+  // The cast is safe because the config sets `convex` and
+  // `isAuthenticatedQuery` from required options.
+  return authClient as ConvexAuthClient;
 }

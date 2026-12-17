@@ -141,11 +141,27 @@ export function SessionWatcher({
 }
 
 /**
+ * Disposes the auth client that the calling provider created, when the
+ * provider unmounts. Pass `null` for a client that the app created, because
+ * the app owns its lifecycle.
+ */
+export function useDisposeOnUnmount(authClient: AuthClient | null): void {
+  useEffect(() => {
+    if (authClient === null) return;
+    // StrictMode (dev) runs this cleanup and then mounts again with the same
+    // client. On that mount, AuthProvider subscribes again, and subscribing
+    // attaches the cross-tab listener again.
+    return () => authClient.dispose();
+  }, [authClient]);
+}
+
+/**
  * Binds an {@link AuthClient} to React and provides the auth, actions, and
  * token contexts. Rendered by `ConvexAuthProvider` around
  * `ConvexProviderWithAuth`.
  *
- * Subscribing starts the client.
+ * Subscribing starts the client. The provider never disposes the client,
+ * because the code that created the client owns its lifecycle.
  */
 export function AuthProvider({
   authClient,
@@ -159,13 +175,6 @@ export function AuthProvider({
     authClient.getSnapshot,
     getServerSnapshot,
   );
-
-  useEffect(() => {
-    // StrictMode (dev) runs this cleanup and then mounts again with the same
-    // client. On that mount, AuthProvider subscribes again, and subscribing
-    // attaches the cross-tab listener again.
-    return () => authClient.dispose();
-  }, [authClient]);
 
   // A new session gets a new function, because ConvexProviderWithAuth sets
   // the auth of the Convex client again only when this function or
