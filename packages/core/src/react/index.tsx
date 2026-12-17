@@ -1,7 +1,8 @@
 /**
  * React bindings for Convex Auth.
  *
- * 1. Create the auth client outside React with {@link createAuthClient}.
+ * 1. Create the auth client outside your components with
+ *    {@link createAuthClient}.
  * 2. Wrap your app in {@link ConvexAuthProvider} in place of
  *    `ConvexProvider`.
  *
@@ -18,7 +19,7 @@
 "use client";
 
 import { ConvexProviderWithAuth, type ConvexReactClient } from "convex/react";
-import { ReactNode, useContext, useMemo } from "react";
+import { type JSX, ReactNode, useContext, useMemo } from "react";
 import type { AmbientSignInClient } from "../browser/ambientSignInClient.ts";
 import {
   buildSpaAuthClient,
@@ -58,6 +59,7 @@ type AuthClientProps = {
   storage?: never;
   storageNamespace?: never;
   ambientSignIns?: never;
+  children: ReactNode;
 };
 
 /**
@@ -115,18 +117,16 @@ type ConvexClientProps = {
    * change.
    */
   ambientSignIns?: AmbientSignInClient[];
-};
-
-/** @inline */
-type ConvexAuthProviderProps = (AuthClientProps | ConvexClientProps) & {
   children: ReactNode;
 };
+
+type ConvexAuthProviderProps = AuthClientProps | ConvexClientProps;
 
 /**
  * Replace your `ConvexProvider` with this to enable authentication.
  *
- * Create the auth client once, outside React, and pass it as the `auth`
- * prop:
+ * Create the auth client once, outside your components, and pass it as the
+ * `auth` prop:
  *
  * ```tsx
  * import { ConvexAuthProvider, createAuthClient } from "@convex-dev/auth/react";
@@ -143,9 +143,16 @@ type ConvexAuthProviderProps = (AuthClientProps | ConvexClientProps) & {
  *
  * The provider starts the auth client from the `auth` prop. The auth client
  * keeps running when the provider unmounts, so a remounted provider shows the
- * session at once. With the `client` and `api` props, the provider creates
- * its own auth client and disposes it when the provider unmounts.
+ * session at once.
  */
+export function ConvexAuthProvider(props: AuthClientProps): JSX.Element;
+/**
+ * Replace your `ConvexProvider` with this to enable authentication.
+ *
+ * With the `client` and `api` props, the provider creates its own auth client
+ * and disposes it when the provider unmounts.
+ */
+export function ConvexAuthProvider(props: ConvexClientProps): JSX.Element;
 export function ConvexAuthProvider(props: ConvexAuthProviderProps) {
   if (props.auth !== undefined && props.client !== undefined) {
     throw new Error(

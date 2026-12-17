@@ -63,14 +63,14 @@ export type ConvexAuthClient = AuthClient & {
 /**
  * Returns an auth client for the `auth` prop of `ConvexAuthProvider`.
  *
- * Create the auth client once, outside React:
+ * Create the auth client once, outside your components:
  *
  * ```ts
  * import { createAuthClient } from "@convex-dev/auth/react";
  * import { ConvexReactClient } from "convex/react";
  * import { api } from "../convex/_generated/api";
  *
- * const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL!);
+ * const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
  * const auth = createAuthClient({ convex, api: api.auth });
  * ```
  *
