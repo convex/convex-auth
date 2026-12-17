@@ -17,7 +17,11 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import * as z from "zod/mini";
-import { signAttestation, type AttestationKind } from "./attestation.ts";
+import {
+  signAttestation,
+  type AttestationClaimsSchema,
+  type AttestationKind,
+} from "./attestation.ts";
 
 const signer = {
   sign: mutationGeneric({
@@ -72,7 +76,7 @@ export function registerAttestationSigner(
      * Sign an attestation of the given kind, as {@link signAttestation} does,
      * but with a lifetime of `expiresInSeconds`.
      */
-    attest: async <Claims extends z.ZodMiniType>(
+    attest: async <Claims extends AttestationClaimsSchema>(
       kind: AttestationKind<Claims>,
       claims: z.output<Claims>,
       expiresInSeconds = TEST_LIFETIME_SECONDS,

@@ -18,7 +18,12 @@
  *
  * @module
  */
-import type { MutationAuth, SignJwtClaims } from "convex/server";
+import type {
+  MutationAuth,
+  ReservedJwtClaim,
+  ReservedJwtClaimPrefix,
+  SignJwtClaims,
+} from "convex/server";
 import * as z from "zod/mini";
 import { componentPathFromIssuer } from "./coreComponent.ts";
 
@@ -28,16 +33,52 @@ import { componentPathFromIssuer } from "./coreComponent.ts";
  * Declare each kind once, as a constant, and give the same constant to
  * {@link signAttestation} and {@link verifyAttestation}.
  *
- * The claims must not use the names of the registered claims (`aud`, `iss`,
- * `iat`, `exp`, `jti`, `sub`, `nbf`) or names that start with `convex` or
- * `cvx`.
+ * The claims must be an object that does not use the names of the registered
+ * claims (`aud`, `iss`, `iat`, `exp`, `jti`, `sub`, `nbf`) or names that
+ * start with `convex` or `cvx`, in any casing. The type of `Claims` refuses
+ * them in the encoded claims of the schema, and {@link signAttestation}
+ * refuses them at runtime.
  */
-export type AttestationKind<Claims extends z.ZodMiniType = z.ZodMiniType> = {
+export type AttestationKind<
+  Claims extends AttestationClaimsSchema = AttestationClaimsSchema,
+> = {
   /** The `aud` claim. Each kind must have a different audience. */
   audience: string;
   /** The schema of the claims that the kind adds to the token. */
   claims: Claims;
 };
+
+/**
+ * The names of the registered JWT claims, which attestations reserve.
+ * `signJwt` refuses the {@link ReservedJwtClaim}s itself. `aud` is the
+ * audience of the kind, and `jti` and `sub` would mean something else to
+ * another verifier of the deployment's tokens.
+ */
+type RegisteredJwtClaim = ReservedJwtClaim | "aud" | "jti" | "sub";
+
+/** The encoded claims of an attestation, as the token carries them. */
+type AttestationClaims = object & {
+  [K in RegisteredJwtClaim]?: never;
+} & ReservedPrefixClaims;
+
+// A named alias, as in `convex/server`: typedoc renders template-literal index
+// signatures inline as invalid MDX.
+type ReservedPrefixClaims = {
+  [K: `${ReservedJwtClaimPrefix}${string}`]: never;
+};
+
+/** A schema whose encoded claims can be the claims of an attestation. */
+export type AttestationClaimsSchema = z.ZodMiniType<unknown, AttestationClaims>;
+
+const RESERVED_CLAIMS: readonly string[] = [
+  "aud",
+  "iss",
+  "iat",
+  "exp",
+  "jti",
+  "sub",
+  "nbf",
+] satisfies RegisteredJwtClaim[];
 
 /** The lifetime of an attestation, in seconds. */
 export const ATTESTATION_TTL_SECONDS = 1;
@@ -51,7 +92,7 @@ type SigningCtx = { auth: Pick<MutationAuth, "signJwt"> };
  * Call this function from a mutation of a component. The deployment sets the
  * issuer to the path of the component that calls it.
  */
-export async function signAttestation<Claims extends z.ZodMiniType>(
+export async function signAttestation<Claims extends AttestationClaimsSchema>(
   ctx: SigningCtx,
   kind: AttestationKind<Claims>,
   claims: z.output<Claims>,
@@ -64,6 +105,16 @@ export async function signAttestation<Claims extends z.ZodMiniType>(
   ) {
     throw new Error("The claims of an attestation must be an object.");
   }
+  // The type of `Claims` refuses these names, but a schema such as `z.any()`
+  // escapes it. Without this check, `signJwt` would refuse some of them and
+  // the spread below would overwrite `aud`.
+  for (const name of Object.keys(encoded)) {
+    if (RESERVED_CLAIMS.includes(name) || /^(convex|cvx)/i.test(name)) {
+      throw new Error(
+        `The claims of an attestation must not use the reserved name ${JSON.stringify(name)}.`,
+      );
+    }
+  }
   return await ctx.auth.signJwt({
     claims: { ...encoded, aud: kind.audience } as SignJwtClaims,
     expiresInSeconds: ATTESTATION_TTL_SECONDS,
@@ -71,7 +122,7 @@ export async function signAttestation<Claims extends z.ZodMiniType>(
 }
 
 /** The result of {@link verifyAttestation}. */
-export type VerifiedAttestation<Claims extends z.ZodMiniType> = {
+export type VerifiedAttestation<Claims extends AttestationClaimsSchema> = {
   /**
    * The path of the component that signed the attestation, for example
    * `"authPassword"`.
@@ -90,7 +141,7 @@ export type VerifiedAttestation<Claims extends z.ZodMiniType> = {
  * a bad signature, a different audience, an expired token, an issuer that is
  * not a component of this deployment, or claims that do not match the schema.
  */
-export async function verifyAttestation<Claims extends z.ZodMiniType>(
+export async function verifyAttestation<Claims extends AttestationClaimsSchema>(
   kind: AttestationKind<Claims>,
   attestation: string,
 ): Promise<VerifiedAttestation<Claims>> {
