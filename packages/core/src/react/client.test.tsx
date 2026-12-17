@@ -99,7 +99,7 @@ describe("React bindings", () => {
     expect(result.current).toBeNull();
   });
 
-  test("AuthProvider starts the client on mount and disposes it on unmount", async () => {
+  test("AuthProvider starts the client on mount and doesn't dispose it on unmount", async () => {
     const { client } = makeClient();
     const dispose = vi.spyOn(client, "dispose");
 
@@ -109,7 +109,7 @@ describe("React bindings", () => {
     await waitFor(() => expect(client.getSnapshot().isLoading).toBe(false));
 
     unmount();
-    expect(dispose).toHaveBeenCalledOnce();
+    expect(dispose).not.toHaveBeenCalled();
   });
 
   test("a remounted provider shows the session at once without reading storage", async () => {
