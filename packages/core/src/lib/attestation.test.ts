@@ -2,7 +2,11 @@ import { convexTest } from "convex-test";
 import { defineSchema } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import * as z from "zod/mini";
-import { verifyAttestation, type AttestationKind } from "./attestation.ts";
+import {
+  verifyAttestation,
+  type AttestationClaimsSchema,
+  type AttestationKind,
+} from "./attestation.ts";
 import { registerAttestationSigner } from "./attestationSigner.fixture.ts";
 
 const GREETING: AttestationKind<z.ZodMiniObject<{ name: z.ZodMiniString }>> = {
@@ -20,7 +24,7 @@ function setup() {
     "./_generated/api.ts": async () => ({}),
   });
   const signer = registerAttestationSigner(t, "authGreeter");
-  const verify = <Claims extends z.ZodMiniType>(
+  const verify = <Claims extends AttestationClaimsSchema>(
     kind: AttestationKind<Claims>,
     token: string,
   ) => t.run(async () => await verifyAttestation(kind, token));
@@ -99,6 +103,35 @@ describe("attestations", () => {
     const { signer, verify } = setup();
     const token = await signer.signJwt({ aud: GREETING.audience, name: 42 });
     await expect(verify(GREETING, token)).rejects.toThrow(/schema/);
+  });
+
+  test("a kind whose claims use a reserved name does not type-check", () => {
+    const kind = <Claims extends AttestationClaimsSchema>(
+      claims: Claims,
+    ): AttestationKind<Claims> => ({ audience: "convex-auth/test", claims });
+    kind(z.object({ name: z.string(), nickname: z.optional(z.string()) }));
+    // @ts-expect-error A registered claim.
+    kind(z.object({ exp: z.number() }));
+    // @ts-expect-error The audience of the kind.
+    kind(z.object({ aud: z.string() }));
+    // @ts-expect-error A reserved prefix, in any casing.
+    kind(z.object({ CvxRole: z.string() }));
+    // @ts-expect-error Not an object.
+    kind(z.string());
+  });
+
+  test("claims that use a reserved name are refused when signing", async () => {
+    const { signer } = setup();
+    const untyped = { audience: GREETING.audience, claims: z.any() };
+    await expect(signer.attest(untyped, { sub: "user" })).rejects.toThrow(
+      /reserved name "sub"/,
+    );
+    await expect(signer.attest(untyped, { aud: "other" })).rejects.toThrow(
+      /reserved name "aud"/,
+    );
+    await expect(signer.attest(untyped, { convexRole: "x" })).rejects.toThrow(
+      /reserved name "convexRole"/,
+    );
   });
 
   test("a string that is not a JWT is refused", async () => {
