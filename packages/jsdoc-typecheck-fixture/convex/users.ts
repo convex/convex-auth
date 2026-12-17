@@ -3,6 +3,7 @@ import { vAppleProfile } from "@convex-dev/auth/methods/apple/server";
 import { vDiscordProfile } from "@convex-dev/auth/methods/discord/server";
 import { vGithubProfile } from "@convex-dev/auth/methods/github/server";
 import { vGoogleProfile } from "@convex-dev/auth/methods/google/server";
+import { vXProfile } from "@convex-dev/auth/methods/x/server";
 import { internalMutation } from "./_generated/server";
 
 // The `createUser` callback of each sign-in method of `auth.ts`.
@@ -89,6 +90,17 @@ export const createUserDiscord = internalMutation({
     method: v.object({
       name: v.literal("discord"),
       profile: vDiscordProfile,
+    }),
+  },
+  returns: v.id("users"),
+  handler: async (ctx) => await ctx.db.insert("users", {}),
+});
+
+export const createUserX = internalMutation({
+  args: {
+    method: v.object({
+      name: v.literal("x"),
+      profile: vXProfile,
     }),
   },
   returns: v.id("users"),

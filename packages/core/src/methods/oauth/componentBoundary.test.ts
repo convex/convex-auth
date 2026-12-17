@@ -21,6 +21,7 @@ import { registerDiscordOauth } from "../../testing/discord.ts";
 import { registerGithubOauth } from "../../testing/github.ts";
 import { registerGoogleOauth } from "../../testing/google.ts";
 import { registerOauth } from "../../testing/oauth.ts";
+import { registerXOauth } from "../../testing/x.ts";
 import type { ComponentApi as AppleComponentApi } from "../../components/apple/_generated/component.ts";
 import { setupApple } from "../apple/server.ts";
 import type { ComponentApi as DiscordComponentApi } from "../../components/discord/_generated/component.ts";
@@ -31,6 +32,8 @@ import type { ComponentApi as GithubComponentApi } from "../../components/github
 import { setupGithub } from "../github/server.ts";
 import type { ComponentApi as GoogleComponentApi } from "../../components/google/_generated/component.ts";
 import { setupGoogle } from "../google/server.ts";
+import type { ComponentApi as XComponentApi } from "../../components/x/_generated/component.ts";
+import { setupX } from "../x/server.ts";
 import {
   ALLOWED_ORIGINS,
   fakeCallbacks,
@@ -49,6 +52,7 @@ const components = componentsGeneric() as unknown as {
   authDiscord: DiscordComponentApi<"authDiscord">;
   authGithub: GithubComponentApi<"authGithub">;
   authGoogle: GoogleComponentApi<"authGoogle">;
+  authX: XComponentApi<"authX">;
 };
 
 const acme = setupOauth(
@@ -83,6 +87,10 @@ const testApp = {
     component: components.authGoogle,
     allowedRedirectOrigins: ALLOWED_ORIGINS,
   }).attachUserCallbacks(fakeCallbacks),
+  ...setupX(fakeCore, {
+    component: components.authX,
+    allowedRedirectOrigins: ALLOWED_ORIGINS,
+  }).attachUserCallbacks(fakeCallbacks),
 };
 
 /**
@@ -109,6 +117,7 @@ function setup() {
   registerDiscordOauth(t);
   registerGithubOauth(t);
   registerGoogleOauth(t);
+  registerXOauth(t);
   return t;
 }
 
@@ -122,6 +131,7 @@ describe.each([
   { component: "authDiscord", provider: "Discord" },
   { component: "authGithub", provider: "Github" },
   { component: "authGoogle", provider: "Google" },
+  { component: "authX", provider: "X" },
 ])("the $component component", ({ provider }) => {
   const startSignIn = makeFunctionReference<
     "mutation",
