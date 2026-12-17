@@ -3,6 +3,9 @@
  * path of the component that a test must impersonate, for example `"auth"`,
  * to make attestations that seem to come from that component.
  *
+ * A test signs and verifies in separate transactions, thus it must freeze
+ * `Date` as a single transaction does, or a token can expire in between.
+ *
  * The file has two dots in its name, thus it does not ship with the package.
  *
  * @module
@@ -17,7 +20,11 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import * as z from "zod/mini";
-import { signAttestation, type AttestationKind } from "./attestation.ts";
+import {
+  ATTESTATION_TTL_SECONDS,
+  signAttestation,
+  type AttestationKind,
+} from "./attestation.ts";
 
 const signer = {
   sign: mutationGeneric({
@@ -27,16 +34,6 @@ const signer = {
       await ctx.auth.signJwt({ claims, expiresInSeconds }),
   }),
 };
-
-/**
- * The lifetime of the tokens that the test signer makes, in seconds.
- *
- * A real attestation is signed and verified in the same transaction, in which
- * the clock does not move. A test signs in one transaction and verifies in a
- * later one. The deployment rounds `iat` down to the second, thus a token with
- * the real lifetime of one second can expire right after it was signed.
- */
-const TEST_LIFETIME_SECONDS = 60;
 
 const modules = {
   "./_generated/api.ts": async () => ({}),
@@ -66,7 +63,7 @@ export function registerAttestationSigner(
     /** Sign a token with any claims. */
     signJwt: async (
       claims: Record<string, unknown>,
-      expiresInSeconds = TEST_LIFETIME_SECONDS,
+      expiresInSeconds = ATTESTATION_TTL_SECONDS,
     ): Promise<string> => await t.mutation(sign, { claims, expiresInSeconds }),
     /**
      * Sign an attestation of the given kind, as {@link signAttestation} does,
@@ -75,7 +72,7 @@ export function registerAttestationSigner(
     attest: async <Claims extends z.ZodMiniType>(
       kind: AttestationKind<Claims>,
       claims: z.output<Claims>,
-      expiresInSeconds = TEST_LIFETIME_SECONDS,
+      expiresInSeconds = ATTESTATION_TTL_SECONDS,
     ): Promise<string> =>
       await signAttestation(
         {
