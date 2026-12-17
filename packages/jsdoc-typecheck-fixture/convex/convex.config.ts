@@ -2,6 +2,7 @@ import { defineApp } from "convex/server";
 import { v } from "convex/values";
 import auth from "@convex-dev/auth/convex.config.js";
 import authApple from "@convex-dev/auth/components/apple/convex.config.js";
+import authClaude from "@convex-dev/auth/components/claude/convex.config.js";
 import authDiscord from "@convex-dev/auth/components/discord/convex.config.js";
 import authEmail from "@convex-dev/auth/components/email/convex.config.js";
 import authGithub from "@convex-dev/auth/components/github/convex.config.js";
@@ -23,6 +24,8 @@ const app = defineApp({
     AUTH_GITHUB_CLIENT_SECRET: v.string(),
     AUTH_DISCORD_CLIENT_ID: v.string(),
     AUTH_DISCORD_CLIENT_SECRET: v.string(),
+    AUTH_CLAUDE_CLIENT_ID: v.string(),
+    AUTH_CLAUDE_CLIENT_SECRET: v.string(),
     RESEND_API_KEY: v.string(),
     // Defaults in auth.ts.
     SITE_URL: v.optional(v.string()),
@@ -64,6 +67,13 @@ app.use(authDiscord, {
   env: {
     CLIENT_ID: app.env.AUTH_DISCORD_CLIENT_ID,
     CLIENT_SECRET: app.env.AUTH_DISCORD_CLIENT_SECRET,
+  },
+});
+app.use(authClaude, {
+  httpPrefix: "/oauth/claude",
+  env: {
+    CLIENT_ID: app.env.AUTH_CLAUDE_CLIENT_ID,
+    CLIENT_SECRET: app.env.AUTH_CLAUDE_CLIENT_SECRET,
   },
 });
 app.use(resend);

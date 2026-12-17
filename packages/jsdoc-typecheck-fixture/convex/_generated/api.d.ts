@@ -59,5 +59,6 @@ export declare const components: {
   authApple: import("@convex-dev/auth/components/apple/_generated/component.js").ComponentApi<"authApple">;
   authGithub: import("@convex-dev/auth/components/github/_generated/component.js").ComponentApi<"authGithub">;
   authDiscord: import("@convex-dev/auth/components/discord/_generated/component.js").ComponentApi<"authDiscord">;
+  authClaude: import("@convex-dev/auth/components/claude/_generated/component.js").ComponentApi<"authClaude">;
   resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;
 };

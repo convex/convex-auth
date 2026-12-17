@@ -1,6 +1,6 @@
 ---
 sidebar_position: 5
-title: OAuth (Apple, Google, GitHub, and Discord)
+title: OAuth (Apple, Google, GitHub, Discord, and Claude)
 description: Allow users to sign-in with an account on a supported provider.
 ---
 
@@ -8,11 +8,11 @@ import Tabs from "@theme/Tabs";
 import TabItem from "@theme/TabItem";
 
 The OAuth components and their sign-in methods (set up with `setupApple`,
-`setupGoogle`, `setupGithub`, and `setupDiscord`) allow your users to login via
-their existing Apple, Google, GitHub, or Discord accounts.
+`setupGoogle`, `setupGithub`, `setupDiscord`, and `setupClaude`) allow your users
+to login via their existing Apple, Google, GitHub, Discord, or Claude accounts.
 
 The steps below will guide you through configuring Apple, Google, GitHub,
-and/or Discord login. In the end, your Convex deployment will host HTTP routes for
+Discord, and/or Claude login. In the end, your Convex deployment will host HTTP routes for
 handling the OAuth callbacks and redirect back to your application for handling
 the result.
 
@@ -491,6 +491,109 @@ In your front-end, install hooks and attach listeners for initiating OAuth login
 Include an `App.tsx` like the following in your application:
 
 ```tsx file="examples/react-discord/src/App.tsx" title="src/App.tsx"
+```
+
+</Step>
+
+</StepByStep>
+
+</TabItem>
+
+<TabItem value="Claude" label="Claude">
+
+<StepByStep>
+
+<Step title="Register the OAuth app">
+
+To allow users to login to your app via Claude, you'll need to register a
+**Confidential** OAuth application with Anthropic. The method asks Claude for
+the `openid`, `email`, and `profile` scopes.
+
+:::info
+
+Follow the [Sign in with Claude setup
+guide](https://platform.claude.com/docs/en/build-with-claude/sign-in-with-claude-setup)
+and create a Confidential OAuth app in the [Claude
+Console](https://platform.claude.com/customers/oauth-apps) before proceeding.
+
+Each OAuth app issues a distinct `sub` per user, so keep one OAuth app for your
+production deployment.
+
+:::
+
+The redirect URI will be based on your `CONVEX_SITE_URL`; something like
+`https://happy-animal-123.convex.site/oauth/claude/callback`. You can get your actual `CONVEX_SITE_URL` with this command:
+
+```sh
+npx convex env get CONVEX_SITE_URL
+```
+
+</Step>
+
+<Step title="Set the environment variables">
+
+Claude assigns a client ID and client secret when you create the Confidential
+OAuth app. Store those values as [environment
+variables](https://docs.convex.dev/production/environment-variables#declaring)
+on your Convex deployment.
+
+Here are the Convex CLI commands to do that (you'll need to substitute your
+actual client ID and client secret values):
+
+```sh
+npx convex env set AUTH_CLAUDE_CLIENT_ID YOUR_CLAUDE_OAUTH_CLIENT_ID
+npx convex env set AUTH_CLAUDE_CLIENT_SECRET YOUR_CLAUDE_OAUTH_CLIENT_SECRET
+npx convex env set SITE_URL https://my-app.example # Replace this with the origin of your frontend, which the sign-in flow returns to. Without it, only http://localhost:5173 is allowed
+```
+
+</Step>
+
+<Step title="Install the component">
+
+Register the Claude oauth component alongside the core in
+`convex/convex.config.ts`. You will declare the environment variables that you
+created above as part of your application's `env` and then pass those values to
+the component.
+
+```ts file="examples/react-claude/convex/convex.config.ts" title="convex/convex.config.ts" highlight="import authClaude from" highlight="app.use(authClaude, {...});" highlight="AUTH_CLAUDE_CLIENT_ID:" highlight="AUTH_CLAUDE_CLIENT_SECRET:" highlight="SITE_URL:"
+```
+
+</Step>
+
+<Step title="Set up user creation">
+
+Write a `createUser` mutation that creates a row in your `users` table and
+returns its id. The method calls it the first time it sees an account.
+
+```ts file="examples/react-claude/convex/users.ts" title="convex/users.ts"
+```
+
+</Step>
+
+<Step title="Set up the public backend functions">
+
+Set up the `claude` method with `setupClaude` and export the mutations for
+starting and completing OAuth login that it hands back once you attach the
+callback that creates your user rows, in `convex/auth.ts`.
+
+Just like `createUser` is attached below, you can also attach an optional
+`onSignIn` mutation, called with the resolved `userId` on every sign-in, the
+first one included. Anything you want to happen each time someone signs in
+belongs there, so `createUser` only has to handle what is true at creation
+time. This example doesn't use it, but it's available if you need it.
+
+```ts file="examples/react-claude/convex/auth.ts" title="convex/auth.ts" highlight="import { setupClaude }" highlight="export const { startSignInWithClaude...).attachUserCallbacks({ createUser: internal.users.createUser });" highlight="const SITE_URL"
+```
+
+</Step>
+
+<Step title="Set up the authentication UI">
+
+In your front-end, install hooks and attach listeners for initiating OAuth login.
+
+Include an `App.tsx` like the following in your application:
+
+```tsx file="examples/react-claude/src/App.tsx" title="src/App.tsx"
 ```
 
 </Step>
