@@ -104,7 +104,12 @@ class ProxyCookieStore implements CookieStore {
     this.#ops.push({ type: "delete", name, options });
   }
   applyTo(response: NextResponse): void {
+    if (this.#ops.length === 0) return;
+    // Preserve cookies the handler already set or deleted on the response
+    // (Next stores deletions as an expired entry under the cookie name).
+    const existing = new Set(response.cookies.getAll().map((c) => c.name));
     for (const op of this.#ops) {
+      if (existing.has(op.name)) continue;
       if (op.type === "set") {
         response.cookies.set(op.name, op.value, op.options as never);
       } else {
