@@ -20,8 +20,10 @@ function setup() {
     "./_generated/api.ts": async () => ({}),
   });
   const signer = registerAttestationSigner(t, "authGreeter");
-  const verify = (token: string, kind = GREETING) =>
-    t.run(async () => await verifyAttestation(kind, token));
+  const verify = <Claims extends z.ZodMiniType>(
+    kind: AttestationKind<Claims>,
+    token: string,
+  ) => t.run(async () => await verifyAttestation(kind, token));
   return { t, signer, verify };
 }
 
@@ -33,7 +35,7 @@ describe("attestations", () => {
   test("a component's attestation verifies, with its path and claims", async () => {
     const { signer, verify } = setup();
     const token = await signer.attest(GREETING, { name: "Alice" });
-    await expect(verify(token)).resolves.toEqual({
+    await expect(verify(GREETING, token)).resolves.toEqual({
       componentPath: "authGreeter",
       claims: { name: "Alice" },
     });
@@ -42,7 +44,7 @@ describe("attestations", () => {
   test("an attestation of a different kind is refused", async () => {
     const { signer, verify } = setup();
     const token = await signer.attest(OTHER, { name: "Alice" });
-    await expect(verify(token)).rejects.toThrow(/audience/);
+    await expect(verify(GREETING, token)).rejects.toThrow(/audience/);
   });
 
   test("a token that the app signed is refused", async () => {
@@ -60,7 +62,7 @@ describe("attestations", () => {
           expiresInSeconds: 1,
         }),
     );
-    await expect(verify(token)).rejects.toThrow(/component/);
+    await expect(verify(GREETING, token)).rejects.toThrow(/component/);
   });
 
   test("an expired attestation is refused, with no clock tolerance", async () => {
@@ -70,9 +72,9 @@ describe("attestations", () => {
     // The lifetime of a real attestation.
     const token = await signer.attest(GREETING, { name: "Alice" }, 1);
     vi.setSystemTime(new Date("2026-01-01T00:00:00.999Z"));
-    await expect(verify(token)).resolves.toBeDefined();
+    await expect(verify(GREETING, token)).resolves.toBeDefined();
     vi.setSystemTime(new Date("2026-01-01T00:00:01.000Z"));
-    await expect(verify(token)).rejects.toThrow(/expired/);
+    await expect(verify(GREETING, token)).rejects.toThrow(/expired/);
   });
 
   test("a token with a changed payload is refused", async () => {
@@ -88,19 +90,19 @@ describe("attestations", () => {
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
       .replace(/=+$/, "");
-    await expect(verify(`${header}.${payload}.${signature}`)).rejects.toThrow(
-      /signature/,
-    );
+    await expect(
+      verify(GREETING, `${header}.${payload}.${signature}`),
+    ).rejects.toThrow(/signature/);
   });
 
   test("claims that do not match the schema are refused", async () => {
     const { signer, verify } = setup();
     const token = await signer.signJwt({ aud: GREETING.audience, name: 42 });
-    await expect(verify(token)).rejects.toThrow(/schema/);
+    await expect(verify(GREETING, token)).rejects.toThrow(/schema/);
   });
 
   test("a string that is not a JWT is refused", async () => {
     const { verify } = setup();
-    await expect(verify("not-a-jwt")).rejects.toThrow(/JWT/);
+    await expect(verify(GREETING, "not-a-jwt")).rejects.toThrow(/JWT/);
   });
 });
