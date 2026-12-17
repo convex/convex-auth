@@ -74,7 +74,7 @@ export function registerAttestationSigner(
      */
     attest: async <Claims extends z.ZodMiniType>(
       kind: AttestationKind<Claims>,
-      claims: z.input<Claims>,
+      claims: z.output<Claims>,
       expiresInSeconds = TEST_LIFETIME_SECONDS,
     ): Promise<string> =>
       await signAttestation(

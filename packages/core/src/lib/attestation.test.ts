@@ -46,6 +46,11 @@ describe("attestations", () => {
   });
 
   test("a token that the app signed is refused", async () => {
+    // Signing and verifying run in separate transactions here, so freeze the
+    // clock as a single transaction would: the token must not expire between
+    // them.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     const { t, verify } = setup();
     // The app's own functions sign with the deployment's origin as `iss`.
     const token = await t.run(

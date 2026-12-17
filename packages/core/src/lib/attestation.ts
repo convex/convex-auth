@@ -54,9 +54,9 @@ type SigningCtx = { auth: Pick<MutationAuth, "signJwt"> };
 export async function signAttestation<Claims extends z.ZodMiniType>(
   ctx: SigningCtx,
   kind: AttestationKind<Claims>,
-  claims: z.input<Claims>,
+  claims: z.output<Claims>,
 ): Promise<string> {
-  const encoded = z.encode(kind.claims, claims as z.output<Claims>);
+  const encoded = z.encode(kind.claims, claims);
   if (
     typeof encoded !== "object" ||
     encoded === null ||
@@ -85,15 +85,16 @@ export type VerifiedAttestation<Claims extends z.ZodMiniType> = {
  * Verify an attestation of the given kind and return the path of the
  * component that signed it, and its claims.
  *
- * The function throws when the token is not a valid attestation of this kind:
+ * The function throws when `attestation` is not a valid attestation of this
+ * kind:
  * a bad signature, a different audience, an expired token, an issuer that is
  * not a component of this deployment, or claims that do not match the schema.
  */
 export async function verifyAttestation<Claims extends z.ZodMiniType>(
   kind: AttestationKind<Claims>,
-  token: string,
+  attestation: string,
 ): Promise<VerifiedAttestation<Claims>> {
-  const payload = await verifyDeploymentJwt(token);
+  const payload = await verifyDeploymentJwt(attestation);
 
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
   if (!audiences.includes(kind.audience)) {
