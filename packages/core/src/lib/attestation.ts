@@ -10,8 +10,9 @@
  * Each kind of attestation has its own audience, thus a token of one kind is
  * never accepted as a token of a different kind.
  *
- * An attestation expires after one second, and the verification has no clock
- * tolerance. Use an attestation in the same transaction that made it.
+ * An attestation is valid only during the second in which it was issued, as
+ * `iat` states, whatever its `exp`. Use an attestation in the same transaction
+ * that made it.
  *
  * Signing and verification are separate functions, thus a module that only
  * signs does not include the verification code.
@@ -39,7 +40,11 @@ export type AttestationKind<Claims extends z.ZodMiniType = z.ZodMiniType> = {
   claims: Claims;
 };
 
-/** The lifetime of an attestation, in seconds. */
+/**
+ * The lifetime, in seconds, that {@link signAttestation} gives the token: the
+ * smallest that `signJwt` allows. {@link verifyAttestation} does not read
+ * `exp`, it accepts an attestation only during the second of its `iat`.
+ */
 export const ATTESTATION_TTL_SECONDS = 1;
 
 /** The `ctx` of a mutation, or the part of it that signing needs. */
@@ -101,13 +106,19 @@ export async function verifyAttestation<Claims extends z.ZodMiniType>(
     throw invalid(`the audience is not ${JSON.stringify(kind.audience)}`);
   }
 
-  // No clock tolerance. In a mutation, `Date.now()` does not change, thus an
-  // attestation that the same transaction made is always in this window.
-  const now = Date.now() / 1000;
-  if (typeof payload.exp !== "number" || now >= payload.exp) {
+  // The signer chooses `exp`, so the verification ignores it and checks `iat`,
+  // which the deployment sets: a component cannot make a longer-lived
+  // attestation. In a mutation, `iat` is `Date.now()` rounded down to the
+  // second, and the component calls of a mutation share its `Date.now()`, thus
+  // an attestation that the same transaction made always has this `iat`.
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof payload.iat !== "number") {
+    throw invalid("it has no `iat` claim");
+  }
+  if (payload.iat < now) {
     throw invalid("it expired");
   }
-  if (typeof payload.iat !== "number" || payload.iat > now) {
+  if (payload.iat > now) {
     throw invalid("it was issued in the future");
   }
 
