@@ -47,11 +47,17 @@ export interface SsrAuthApi {
 
 /** Config common to both session models. */
 interface AuthClientConfigBase {
-  /** The app's Convex client. */
+  /**
+   * The app's Convex client.
+   *
+   * @internal
+   */
   convex?: ConvexReactClient;
   /**
    * A reference to the app's `isAuthenticated` query. Subscribing to the
    * query signs the client out when the server revokes the session.
+   *
+   * @internal
    */
   isAuthenticatedQuery?: IsAuthenticatedFn;
   /**
@@ -344,12 +350,18 @@ export class AuthClient {
     return this.#accessToken;
   }
 
-  /** The app's Convex client. */
+  /**
+   * The app's Convex client.
+   *
+   * @internal
+   */
   readonly convex: ConvexReactClient | undefined;
 
   /**
    * A reference to the app's `isAuthenticated` query. Subscribing to the query
    * signs the client out when the server revokes the session.
+   *
+   * @internal
    */
   readonly isAuthenticatedQuery: IsAuthenticatedFn | undefined;
 
