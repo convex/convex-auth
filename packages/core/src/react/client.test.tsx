@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { useConvexAuth, useQuery } from "convex/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
+import { useConvexAuth, useQuery_experimental } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -14,13 +20,13 @@ import type { TokenBundle } from "../lib/types.ts";
 import { AuthProvider, SessionWatcher, useAuth } from "./client.tsx";
 import { useAuthActions, useAuthToken } from "./index.tsx";
 
-// `SessionWatcher` subscribes through convex/react's `useQuery` and gates on
-// its `useConvexAuth`, which need a live Convex client; the suite stubs just
-// those hooks (everything else stays real) and scripts the server's answers
-// per test.
+// `SessionWatcher` subscribes through convex/react's `useQuery_experimental`
+// and gates on its `useConvexAuth`, which need a live Convex client; the suite
+// stubs just those hooks (everything else stays real) and scripts the server's
+// answers per test.
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
-  useQuery: vi.fn(),
+  useQuery_experimental: vi.fn(),
   useConvexAuth: vi.fn(),
 }));
 
@@ -71,6 +77,7 @@ function renderAuth(client: AuthClient) {
 
 describe("React bindings", () => {
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -240,30 +247,41 @@ describe("SessionWatcher", () => {
     "auth:isAuthenticated",
   );
 
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
   /**
    * Script the mocked hooks: `useConvexAuth` reports whether the backend has
-   * accepted the token, and `useQuery` behaves like the real one, `"skip"`
-   * yielding `undefined` and anything else the given server answer.
+   * accepted the token, and `useQuery_experimental` behaves like the real one,
+   * `"skip"` or `undefined` yielding `{ status: "pending" }`, an `Error`
+   * yielding `{ status: "error", error }`, and a boolean yielding
+   * `{ status: "success", data }`.
    */
   function serve({
     convexAuthenticated,
     hasLiveSession,
   }: {
     convexAuthenticated: boolean;
-    hasLiveSession: boolean | undefined;
+    hasLiveSession: boolean | Error | undefined;
   }) {
     vi.mocked(useConvexAuth).mockReturnValue({
       isLoading: false,
       isAuthenticated: convexAuthenticated,
       isRefreshing: false,
     } as ReturnType<typeof useConvexAuth>);
-    vi.mocked(useQuery).mockImplementation(((
-      _ref: unknown,
-      args: unknown,
-    ): boolean | undefined =>
-      args === "skip"
-        ? undefined
-        : hasLiveSession) as unknown as typeof useQuery);
+    vi.mocked(useQuery_experimental).mockImplementation(((options: {
+      args: unknown;
+    }) => {
+      if (options.args === "skip" || hasLiveSession === undefined) {
+        return { status: "pending" };
+      }
+      if (hasLiveSession instanceof Error) {
+        return { status: "error", error: hasLiveSession };
+      }
+      return { status: "success", data: hasLiveSession };
+    }) as unknown as typeof useQuery_experimental);
   }
 
   /** A client hydrated as signed-in, with a spy on the server sign-out. */
@@ -308,10 +326,10 @@ describe("SessionWatcher", () => {
 
     const { result } = renderWatcher(client);
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
-    expect(vi.mocked(useQuery)).toHaveBeenLastCalledWith(
-      isAuthenticatedRef,
-      {},
-    );
+    expect(vi.mocked(useQuery_experimental)).toHaveBeenLastCalledWith({
+      query: isAuthenticatedRef,
+      args: {},
+    });
 
     expect(signOut).not.toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(true);
@@ -328,10 +346,10 @@ describe("SessionWatcher", () => {
     const { result } = renderWatcher(client);
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
 
-    expect(vi.mocked(useQuery)).toHaveBeenLastCalledWith(
-      isAuthenticatedRef,
-      "skip",
-    );
+    expect(vi.mocked(useQuery_experimental)).toHaveBeenLastCalledWith({
+      query: isAuthenticatedRef,
+      args: "skip",
+    });
     expect(signOut).not.toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(true);
   });
@@ -348,11 +366,43 @@ describe("SessionWatcher", () => {
     serve({ convexAuthenticated: false, hasLiveSession: false });
     rerender();
 
-    expect(vi.mocked(useQuery)).toHaveBeenLastCalledWith(
-      isAuthenticatedRef,
-      "skip",
+    expect(vi.mocked(useQuery_experimental)).toHaveBeenLastCalledWith({
+      query: isAuthenticatedRef,
+      args: "skip",
+    });
+    expect(signOut).not.toHaveBeenCalled();
+    expect(result.current.isAuthenticated).toBe(true);
+  });
+
+  test("logs a query error without throwing or signing out, and recovers", async () => {
+    const { client, signOut } = makeAuthenticatedClient();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    serve({ convexAuthenticated: true, hasLiveSession: true });
+
+    const { result, rerender } = renderWatcher(client);
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+
+    const queryError = new Error("transient outage");
+    serve({ convexAuthenticated: true, hasLiveSession: queryError });
+    rerender();
+    // A fresh `{ status: "error", error }` object on rerender with the same
+    // error reference should not log again.
+    rerender();
+
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledWith(
+      "[convex-auth] The isAuthenticated query failed:",
+      queryError,
     );
     expect(signOut).not.toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(true);
+
+    serve({ convexAuthenticated: true, hasLiveSession: false });
+    rerender();
+
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(false));
+    expect(signOut).toHaveBeenCalledTimes(1);
   });
 });

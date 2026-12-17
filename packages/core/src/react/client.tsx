@@ -1,6 +1,6 @@
 "use client";
 
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, useQuery_experimental } from "convex/react";
 import {
   ReactNode,
   createContext,
@@ -115,9 +115,11 @@ export function useAuth() {
  * signed-in state, under SSR it clears the cookies holding the dead tokens.
  * On an already-revoked session the Convex `signOut` call is a no-op.
  *
- * It is meant to be rendered inside `ConvexProviderWithAuth` (it subscribes
- * via `useQuery`, and reads `useConvexAuth`) by both the SPA and the Next.js
- * providers.
+ * Subscribes via `useQuery_experimental` rather than `useQuery` so a query
+ * error is returned as `{ status: "error", error }` and logged instead of
+ * throwing during render and taking down the tree above route-level error
+ * boundaries. Meant to be rendered inside `ConvexProviderWithAuth` by both
+ * the SPA and the Next.js providers.
  */
 export function SessionWatcher({
   isAuthenticated,
@@ -129,14 +131,20 @@ export function SessionWatcher({
     throw new Error("SessionWatcher must be rendered under AuthProvider.");
   }
   const { isAuthenticated: isClientAuthenticated } = useConvexAuth();
-  const hasLiveSession = useQuery(
-    isAuthenticated,
-    isClientAuthenticated ? {} : "skip",
-  );
-  const revoked = hasLiveSession === false;
+  const result = useQuery_experimental({
+    query: isAuthenticated,
+    args: isClientAuthenticated ? {} : "skip",
+  });
+  const revoked = result.status === "success" && result.data === false;
   useEffect(() => {
     if (revoked) void authClient.signOut();
   }, [revoked, authClient]);
+  const error = result.status === "error" ? result.error : undefined;
+  useEffect(() => {
+    if (error) {
+      console.error("[convex-auth] The isAuthenticated query failed:", error);
+    }
+  }, [error]);
   return null;
 }
 
