@@ -1,6 +1,7 @@
 import { setupConvexAuth } from "@convex-dev/auth/server";
 import { setupApple } from "@convex-dev/auth/methods/apple/server";
 import { setupDiscord } from "@convex-dev/auth/methods/discord/server";
+import { setupFacebook } from "@convex-dev/auth/methods/facebook/server";
 import { setupEmailMagicLink } from "@convex-dev/auth/methods/email-magic-link/server";
 import { setupEmailPassword } from "@convex-dev/auth/methods/email-password/server";
 import { setupGithub } from "@convex-dev/auth/methods/github/server";
@@ -112,3 +113,9 @@ export const { startSignInWithDiscord, completeSignInWithDiscord } =
     component: components.authDiscord,
     allowedRedirectOrigins,
   }).attachUserCallbacks({ createUser: internal.users.createUserDiscord });
+
+export const { startSignInWithFacebook, completeSignInWithFacebook } =
+  setupFacebook(auth, {
+    component: components.authFacebook,
+    allowedRedirectOrigins,
+  }).attachUserCallbacks({ createUser: internal.users.createUserFacebook });

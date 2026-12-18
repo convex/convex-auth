@@ -14,7 +14,7 @@ Supported sign-in methods:
 - Email + password, with email verification and password recovery
 - Magic link
 - Username + passkey
-- OAuth: Google, Apple, GitHub and Discord
+- OAuth: Google, Apple, GitHub, Discord and Facebook
 
 ## Getting Started
 
@@ -142,9 +142,10 @@ directory (see the example's own README):
   link.
 - `examples/react-username-passkey` and `examples/react-username-passkey-basic` — the core,
   passkey, and username components with the `usernamePasskey` method.
-- `examples/react-google`, `examples/react-apple`, `examples/react-github`, and
-  `examples/react-discord` — the core and OAuth components with the `google`,
-  `apple`, `github`, and `discord` methods.
+- `examples/react-google`, `examples/react-apple`, `examples/react-github`,
+  `examples/react-discord`, and `examples/react-facebook` — the core and OAuth
+  components with the `google`, `apple`, `github`, `discord`, and `facebook`
+  methods.
 - `examples/nextjs` — a Next.js app with SSR sign-in.
 
 The tests of the examples run as part of `pnpm test` at the repo root.

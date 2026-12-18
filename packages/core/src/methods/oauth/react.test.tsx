@@ -8,6 +8,7 @@ import { InMemoryStorage } from "../../browser/storage.ts";
 import { useAuthToken } from "../../react/index.tsx";
 import { AuthProvider, useAuth } from "../../react/client.tsx";
 import { useSignInWithDiscord } from "../discord/react.ts";
+import { useSignInWithFacebook } from "../facebook/react.ts";
 import { useSignInWithGithub } from "../github/react.ts";
 import { useSignInWithGoogle } from "../google/react.ts";
 import {
@@ -65,6 +66,16 @@ const discordApi = {
   ) as OauthProviderApi["startSignIn"],
   completeSignInWithDiscord: makeFunctionReference<"mutation">(
     "auth:completeSignInWithDiscord",
+  ) as OauthProviderApi["completeSignIn"],
+};
+
+/** The part of a generated `api.auth` the Facebook hook reads. */
+const facebookApi = {
+  startSignInWithFacebook: makeFunctionReference<"mutation">(
+    "auth:startSignInWithFacebook",
+  ) as OauthProviderApi["startSignIn"],
+  completeSignInWithFacebook: makeFunctionReference<"mutation">(
+    "auth:completeSignInWithFacebook",
   ) as OauthProviderApi["completeSignIn"],
 };
 
@@ -276,6 +287,35 @@ describe("OAuth React client", () => {
       providerName: "discord",
       state: "state-3",
       completeSignIn: "auth:completeSignInWithDiscord",
+    });
+  });
+
+  test("useSignInWithFacebook starts a flow with the Facebook references", async () => {
+    stubReactNative();
+    const { result, convexMutation, storage } = renderOAuth(() => ({
+      auth: useAuth(),
+      oauth: useSignInWithFacebook(facebookApi),
+    }));
+    await waitFor(() => expect(result.current.auth.isLoading).toBe(false));
+    convexMutation.mockResolvedValueOnce({
+      redirect: "https://facebook.example/auth",
+      state: "state-4",
+    });
+
+    await act(async () => {
+      await result.current.oauth.signIn({
+        redirectTo: "http://localhost/app",
+      });
+    });
+
+    expect(convexMutation).toHaveBeenCalledExactlyOnceWith(
+      facebookApi.startSignInWithFacebook,
+      { redirectTo: "http://localhost/app" },
+    );
+    expect(readFlow(storage)).toEqual({
+      providerName: "facebook",
+      state: "state-4",
+      completeSignIn: "auth:completeSignInWithFacebook",
     });
   });
 
