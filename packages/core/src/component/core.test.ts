@@ -2001,22 +2001,47 @@ describe("session cleanup", () => {
         cursor: issued._creationTime,
       });
     });
+
+    test("says when the oldest token left expires, with the expired ones", async () => {
+      const t = setup();
+      await signUpWithTtl(t, claims(), 60 * 60);
+      vi.setSystemTime(Date.now() + 30 * MINUTE_MS);
+      await signUpWithTtl(t, claims(), 60 * 60);
+      const [expired, next] = await tokensInState(t, "issued");
+      vi.setSystemTime(Math.ceil(expired._creationTime + HOUR_MS));
+      const result = await t.query(internal.cleanup.getExpiredTokens, {
+        name: INACTIVITY_WORKER_NAME,
+      });
+      expect(result).toEqual({
+        kind: "work",
+        batch: {
+          events: [{ id: expired._id }],
+          nextExpiresAt: next._creationTime + HOUR_MS,
+        },
+        cursor: expired._creationTime,
+      });
+    });
   });
 
   describe("deleteExpiredTokens", () => {
-    test("sleeps until a minute past the oldest token's expiry", async () => {
+    test("after its batch, sleeps until a minute past the next token's expiry", async () => {
       const t = setup();
+      await signUpWithTtl(t, claims(), 60 * 60);
+      vi.advanceTimersByTime(2 * HOUR_MS);
+      const [issued] = await tokensInState(t, "issued");
       const result = await t.mutation(internal.cleanup.deleteExpiredTokens, {
-        events: [],
+        events: [{ id: issued._id }],
         nextExpiresAt: Date.now() + HOUR_MS,
       });
       expect(result).toEqual({
         debounceMs: expect.closeTo(HOUR_MS + MINUTE_MS, -1),
       });
+      expect(await sessionCount(t)).toBe(0);
     });
 
     test("sleeps at most a day", async () => {
       const t = setup();
+      await signUp(t, claims());
       const result = await t.mutation(internal.cleanup.deleteExpiredTokens, {
         events: [],
         nextExpiresAt: Date.now() + 30 * DAY_MS,
@@ -2037,8 +2062,10 @@ describe("session cleanup", () => {
         });
       });
 
+      // The loop runs again right away, to find when the kept token expires.
       const result = await t.mutation(internal.cleanup.deleteExpiredTokens, {
         events: [{ id: issued._id }],
+        nextExpiresAt: Date.now() + HOUR_MS,
       });
       expect(result).toEqual({ cursor: issued._creationTime });
       expect(await sessionCount(t)).toBe(1);
@@ -2160,18 +2187,43 @@ describe("session cleanup", () => {
         cursor: session._creationTime,
       });
     });
+
+    test("says when the oldest session left reaches the max lifetime, with the ones past it", async () => {
+      const t = setup();
+      await signUpWithMaxLifetime(t, claims(), 60 * 60);
+      vi.setSystemTime(Date.now() + 30 * MINUTE_MS);
+      await signUpWithMaxLifetime(t, claims(), 60 * 60);
+      const [expired, next] = await sessions(t);
+      vi.setSystemTime(Math.ceil(expired._creationTime + HOUR_MS));
+      const result = await t.query(
+        internal.cleanup.getSessionsPastMaxLifetime,
+        { name: MAX_LIFETIME_WORKER_NAME },
+      );
+      expect(result).toEqual({
+        kind: "work",
+        batch: {
+          events: [{ id: expired._id }],
+          nextExpiresAt: next._creationTime + HOUR_MS,
+        },
+        cursor: expired._creationTime,
+      });
+    });
   });
 
   describe("deleteSessionsPastMaxLifetime", () => {
-    test("sleeps until a minute past the oldest session's max lifetime", async () => {
+    test("after its batch, sleeps until a minute past the next session's max lifetime", async () => {
       const t = setup();
+      await signUpWithMaxLifetime(t, claims(), 60 * 60);
+      vi.advanceTimersByTime(2 * HOUR_MS);
+      const [session] = await sessions(t);
       const result = await t.mutation(
         internal.cleanup.deleteSessionsPastMaxLifetime,
-        { events: [], nextExpiresAt: Date.now() + HOUR_MS },
+        { events: [{ id: session._id }], nextExpiresAt: Date.now() + HOUR_MS },
       );
       expect(result).toEqual({
         debounceMs: expect.closeTo(HOUR_MS + MINUTE_MS, -1),
       });
+      expect(await sessionCount(t)).toBe(0);
     });
 
     test("keeps a session that a raised max lifetime no longer expires, and moves the cursor back to it", async () => {
