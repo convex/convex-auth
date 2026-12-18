@@ -102,9 +102,8 @@ async function issueSession(
     sessionId,
     ttl.accessTokenTtlSeconds,
   );
-  // The loops erase the session once it expires.
+  // The loop erases the session once it reaches its max lifetime.
   await scheduleSessionCleanup(ctx, {
-    refreshInactivityTimeoutSeconds: ttl.refreshInactivityTimeoutSeconds,
     sessionMaxLifetimeSeconds: ttl.sessionMaxLifetimeSeconds,
     lifetimesChanged,
   });
@@ -370,10 +369,9 @@ export const refresh = mutation({
     const ttl = validateTtlConfig(args);
     const now = Date.now();
     // A changed lifetime can expire other sessions right away (or later than
-    // the loops planned), thus the loops run again with the stored new values.
+    // the loop planned), thus the loop runs again with the stored new values.
     if (await recordTtlConfig(ctx, ttl)) {
       await scheduleSessionCleanup(ctx, {
-        refreshInactivityTimeoutSeconds: ttl.refreshInactivityTimeoutSeconds,
         sessionMaxLifetimeSeconds: ttl.sessionMaxLifetimeSeconds,
         lifetimesChanged: true,
       });
@@ -510,7 +508,7 @@ export const signOut = mutation({
  *
  * Sessions are listed newest first.
  *
- * The background cleanup loops delete a session once it expires, so the list
+ * The background cleanup loop deletes a session once it expires, so the list
  * holds the live sessions. A session that expired moments ago can still show
  * up until the loop gets to it. The query does not read the clock, so its
  * result stays cached until a session or token changes.
