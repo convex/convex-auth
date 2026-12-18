@@ -11,10 +11,10 @@ export default defineSchema({
   // One row per live session. Its refresh tokens live in `refreshTokens`.
   // Sign-out, revocation, and refresh-token reuse detection delete the row
   // right away; an expired session's row is deleted by a background loop in
-  // cleanup.ts shortly after it expires. A session expires once it goes
-  // `refreshInactivityTimeoutSeconds` without a refresh, or at the latest
-  // `sessionMaxLifetimeSeconds` after its `_creationTime`, under the values
-  // configured when it is checked.
+  // cleanup.ts within about an hour after it expires. A session expires once
+  // it goes `refreshInactivityTimeoutSeconds` without a refresh, or at the
+  // latest `sessionMaxLifetimeSeconds` after its `_creationTime`, under the
+  // values configured when it is checked.
   // The row is only written when the session is created or deleted, so a query
   // reading it (e.g. to check session liveness) is not invalidated by token
   // refreshes.
