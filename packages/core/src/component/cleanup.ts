@@ -78,6 +78,14 @@ const MAX_SLEEP_MS = 24 * 60 * 60 * 1000;
  * If the lifetimes have changed, the loops will be scheduled to run
  * immediately so they expire sessions that might currently be older than
  * the new lifetimes.
+ *
+ * A ping debounced by a lifetime keeps a loop's sooner scheduled run but marks
+ * the worker `running`, and the batch worker ignores pings to a running
+ * worker. The exception is a ping that lowers `debounceMs`, which pulls the
+ * pending run in to its shorter delay. The changed-lifetimes ping relies on
+ * it: its `debounceMs` of 0 is lower than that of any ping before it, unless
+ * that ping was also for changed lifetimes. It woke the loop already, and the
+ * loop reads the stored lifetimes on each run.
  */
 export async function scheduleSessionCleanup(
   ctx: MutationCtx,

@@ -1823,6 +1823,89 @@ describe("session cleanup", () => {
     ).toBeNull();
   });
 
+  test("a lowered max lifetime erases right away after a sign-in with unchanged lifetimes", async () => {
+    const t = setup();
+    // Signed in under the default 30-day max lifetime. The loops find
+    // nothing to erase and sleep for a day, the longest they sleep.
+    const stale = await signUp(t, claims());
+    await advanceWithCleanup(t, 2 * HOUR_MS);
+    // Fresh, so the inactivity loop has nothing to erase.
+    const rotated = expectRotated(await refresh(t, stale.refreshToken));
+    // Someone signs in with the same lifetimes while the loops sleep. Its
+    // ping, debounced by the 30-day lifetime, keeps the sooner wake-up and
+    // marks the loops running.
+    const other = await signUp(t, claims());
+    await settleScheduledFunctions(t);
+
+    // The app is redeployed with a one-hour max lifetime, and the other
+    // session, which is fresh, refreshes. Its ping lowers the debounce to 0,
+    // which pulls the loop's run in to now.
+    expectRotated(
+      await t.mutation(api.public.refresh, {
+        refreshToken: other.refreshToken,
+        ...ttl({ sessionMaxLifetimeSeconds: 60 * 60 }),
+      }),
+    );
+    await settleScheduledFunctions(t);
+
+    expect(
+      await t.query(api.public.getSession, {
+        sessionId: sessionIdOf(rotated),
+      }),
+    ).toBeNull();
+    expect(await sessionCount(t)).toBe(1);
+  });
+
+  test("a lowered inactivity timeout erases right away after a sign-in with unchanged lifetimes", async () => {
+    const t = setup();
+    // Signed in under the default 30-day inactivity timeout.
+    const stale = await signUp(t, claims());
+    await advanceWithCleanup(t, 2 * HOUR_MS);
+    // Someone signs in with the same lifetimes while the loops sleep.
+    await signUp(t, claims());
+    await settleScheduledFunctions(t);
+    await advanceWithCleanup(t, 30 * 60 * 1000);
+
+    // The app is redeployed with a one-hour inactivity timeout, and someone
+    // signs in.
+    const fresh = await signUpWithTtl(t, claims(), 60 * 60);
+    await settleScheduledFunctions(t);
+
+    expect(
+      await t.query(api.public.getSession, { sessionId: sessionIdOf(stale) }),
+    ).toBeNull();
+    expect(
+      await t.query(api.public.getSession, { sessionId: sessionIdOf(fresh) }),
+    ).toEqual({ userId: fresh.userId });
+  });
+
+  test("each of two changes in a row erases the sessions it expires right away", async () => {
+    const t = setup();
+    // Signed in under the default 30-day max lifetime.
+    const stale = await signUp(t, claims());
+    const other = await signUp(t, claims());
+    await advanceWithCleanup(t, 2 * HOUR_MS);
+    const refreshOtherWithMaxLifetime = async (hours: number) =>
+      await t.mutation(api.public.refresh, {
+        refreshToken: other.refreshToken,
+        ...ttl({ sessionMaxLifetimeSeconds: hours * 60 * 60 }),
+      });
+
+    // The app is redeployed with a three-hour max lifetime, which expires
+    // nothing yet, and then with a one-hour one. No one signs in in between:
+    // only refreshes store the new lifetimes.
+    await refreshOtherWithMaxLifetime(3);
+    await settleScheduledFunctions(t);
+    expect(await sessionCount(t)).toBe(2);
+    await refreshOtherWithMaxLifetime(1);
+    await settleScheduledFunctions(t);
+
+    expect(
+      await t.query(api.public.getSession, { sessionId: sessionIdOf(stale) }),
+    ).toBeNull();
+    expect(await sessionCount(t)).toBe(0);
+  });
+
   test("a lowered inactivity timeout erases the sessions it expires", async () => {
     const t = setup();
     // Signed in under the default 30-day inactivity timeout.

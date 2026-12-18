@@ -488,7 +488,7 @@
     "./components/discord/test": "./src/testing/discord.ts"
   },
   "dependencies": {
-    "@convex-dev/batch-worker": "^0.3.2",
+    "@convex-dev/batch-worker": "^0.3.5",
     "@convex-dev/rate-limiter": "^0.3.2",
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.0.0",
