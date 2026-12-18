@@ -16,7 +16,7 @@ import {
   makeFunctionReference,
 } from "convex/server";
 import { v } from "convex/values";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { ComponentApi } from "../component/_generated/component.ts";
 import type { CreateUserFn, TokenBundle } from "../lib/types.ts";
 import { registerCore, sessionIdentity } from "../testing/core.ts";
@@ -90,11 +90,8 @@ const signIn = authMutation({
 
 const revokeOtherSessions = authMutation({
   args: {},
-  returns: v.null(),
-  handler: async (ctx) => {
-    await ctx.convexAuth.revokeOtherSessions();
-    return null;
-  },
+  returns: v.number(),
+  handler: async (ctx) => await ctx.convexAuth.revokeOtherSessions(),
 });
 
 // For testing only: never expose a function like this publicly. It lets any
@@ -103,11 +100,41 @@ const revokeOtherSessions = authMutation({
 // `completePasswordRecovery`).
 const revokeAllSessions = authMutation({
   args: { userId: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { userId }) => {
-    await ctx.convexAuth.revokeAllSessions(userId);
-    return null;
-  },
+  returns: v.number(),
+  handler: async (ctx, { userId }) =>
+    await ctx.convexAuth.revokeAllSessions(userId),
+});
+
+// The same app redeployed with a lower inactivity timeout: the same component
+// and method name, so it sees the sessions the default-timeout core minted.
+const SHORT_INACTIVITY_TIMEOUT_SECONDS = 60 * 60;
+const shortTtlCore = setupConvexAuth({
+  component: components.auth,
+  refreshInactivityTimeoutSeconds: SHORT_INACTIVITY_TIMEOUT_SECONDS,
+});
+
+const { authMutation: shortTtlAuthMutation } = shortTtlCore.bindMethod({
+  name: "testMethod",
+  createUser: makeFunctionReference<"mutation">(
+    "testApp:createUser",
+  ) as unknown as CreateUserFn<"testMethod", unknown, "users">,
+});
+
+const signInShortTtl = shortTtlAuthMutation({
+  args: { accountId: v.string() },
+  returns: v.any(),
+  handler: async (ctx, { accountId }) =>
+    await ctx.convexAuth.completeSignIn({
+      userId: accountId,
+      profile: {},
+      authenticatedBy,
+    }),
+});
+
+const revokeOtherSessionsShortTtl = shortTtlAuthMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => await ctx.convexAuth.revokeOtherSessions(),
 });
 
 const testApp = {
@@ -119,6 +146,8 @@ const testApp = {
   // The core's own registered functions, exercised as an app would export them.
   isAuthenticated: core.isAuthenticated,
   signOut: core.signOut,
+  signInShortTtl,
+  revokeOtherSessionsShortTtl,
 };
 
 /**
@@ -152,13 +181,13 @@ const signInRef = makeFunctionReference<
 const revokeOtherSessionsRef = makeFunctionReference<
   "mutation",
   Record<string, never>,
-  null
+  number
 >("testApp:revokeOtherSessions");
 
 const revokeAllSessionsRef = makeFunctionReference<
   "mutation",
   { userId: string },
-  null
+  number
 >("testApp:revokeAllSessions");
 
 /** The ids of the user's sessions, as the core lists them. */
@@ -181,6 +210,18 @@ const signOutRef = makeFunctionReference<
   { refreshToken: string },
   null
 >("testApp:signOut");
+const signInShortTtlRef = makeFunctionReference<
+  "mutation",
+  { accountId: string },
+  TokenBundle
+>("testApp:signInShortTtl");
+
+const revokeOtherSessionsShortTtlRef = makeFunctionReference<
+  "mutation",
+  Record<string, never>,
+  number
+>("testApp:revokeOtherSessionsShortTtl");
+
 describe("ctx.convexAuth.revokeOtherSessions", () => {
   test("revokes every session of the user but the caller's", async () => {
     const t = setup();
@@ -188,12 +229,10 @@ describe("ctx.convexAuth.revokeOtherSessions", () => {
     await t.mutation(signInRef, { accountId: "alice" });
     await t.mutation(signInRef, { accountId: "alice" });
 
-    await t
+    const revoked = await t
       .withIdentity(sessionIdentity(bundle))
       .mutation(revokeOtherSessionsRef, {});
-    expect(await sessionIdsOf(t, bundle.userId)).toEqual([
-      sessionIdentity(bundle).subject,
-    ]);
+    expect(revoked).toBe(2);
   });
 
   test("leaves the sessions of other users alone", async () => {
@@ -201,44 +240,85 @@ describe("ctx.convexAuth.revokeOtherSessions", () => {
     const bundle = await t.mutation(signUpRef, { accountId: "alice" });
     await t.mutation(signInRef, { accountId: "alice" });
     const bobBundle = await t.mutation(signUpRef, { accountId: "bob" });
-    const bobOther = await t.mutation(signInRef, { accountId: "bob" });
+    await t.mutation(signInRef, { accountId: "bob" });
 
-    await t
+    const revoked = await t
       .withIdentity(sessionIdentity(bundle))
       .mutation(revokeOtherSessionsRef, {});
-    expect(await sessionIdsOf(t, bundle.userId)).toEqual([
-      sessionIdentity(bundle).subject,
-    ]);
-    expect((await sessionIdsOf(t, bobBundle.userId)).sort()).toEqual(
-      [
-        sessionIdentity(bobBundle).subject,
-        sessionIdentity(bobOther).subject,
-      ].sort(),
-    );
+    expect(revoked).toBe(1);
+    // Bob's other session survived, so Bob still has one to revoke.
+    const bobRevoked = await t
+      .withIdentity(sessionIdentity(bobBundle))
+      .mutation(revokeOtherSessionsRef, {});
+    expect(bobRevoked).toBe(1);
   });
 
-  test("revokes nothing when the caller is not signed in", async () => {
-    const t = setup();
-    const bundle = await t.mutation(signUpRef, { accountId: "alice" });
-    const other = await t.mutation(signInRef, { accountId: "alice" });
+  test("deletes expired sessions without counting them", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const t = setup();
+      await t.mutation(signUpRef, { accountId: "alice" });
+      // Past the default 30-day inactivity timeout.
+      vi.advanceTimersByTime(31 * 24 * 60 * 60 * 1000);
+      await t.mutation(signInRef, { accountId: "alice" });
+      const bundle = await t.mutation(signInRef, { accountId: "alice" });
 
-    await t.mutation(revokeOtherSessionsRef, {});
-    expect((await sessionIdsOf(t, bundle.userId)).sort()).toEqual(
-      [sessionIdentity(bundle).subject, sessionIdentity(other).subject].sort(),
-    );
+      const asCaller = t.withIdentity(sessionIdentity(bundle));
+      expect(await asCaller.mutation(revokeOtherSessionsRef, {})).toBe(1);
+      // The expired session was deleted too, so nothing is left to revoke.
+      const remaining = await asCaller.run(
+        async (ctx) =>
+          await ctx.runQuery(components.auth.public.listSessions, {
+            userId: bundle.userId,
+          }),
+      );
+      expect(remaining.map((s) => s.sessionId)).toEqual([
+        sessionIdentity(bundle).subject,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  test("revokes nothing for a subject that is no session", async () => {
+  test("counts a session as expired under an inactivity timeout lowered since it last refreshed", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const t = setup();
+      // Signed in under the default 30-day inactivity timeout.
+      await t.mutation(signUpRef, { accountId: "alice" });
+      // Past the lowered inactivity timeout, though days short of the default.
+      vi.advanceTimersByTime(2 * SHORT_INACTIVITY_TIMEOUT_SECONDS * 1000);
+      await t.mutation(signInShortTtlRef, { accountId: "alice" });
+      const bundle = await t.mutation(signInShortTtlRef, {
+        accountId: "alice",
+      });
+
+      const revoked = await t
+        .withIdentity(sessionIdentity(bundle))
+        .mutation(revokeOtherSessionsShortTtlRef, {});
+      expect(revoked).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("returns 0 when the caller is not signed in", async () => {
+    const t = setup();
+    await t.mutation(signUpRef, { accountId: "alice" });
+    await t.mutation(signInRef, { accountId: "alice" });
+    expect(await t.mutation(revokeOtherSessionsRef, {})).toBe(0);
+  });
+
+  test("returns 0 for a subject that is no session", async () => {
     const t = setup();
     const bundle = await t.mutation(signUpRef, { accountId: "alice" });
-    const other = await t.mutation(signInRef, { accountId: "alice" });
-
-    await t
+    await t.mutation(signInRef, { accountId: "alice" });
+    const revoked = await t
       .withIdentity({ subject: bundle.userId })
       .mutation(revokeOtherSessionsRef, {});
-    expect((await sessionIdsOf(t, bundle.userId)).sort()).toEqual(
-      [sessionIdentity(bundle).subject, sessionIdentity(other).subject].sort(),
-    );
+    expect(revoked).toBe(0);
   });
 });
 
@@ -248,9 +328,10 @@ describe("ctx.convexAuth.revokeAllSessions", () => {
     const bundle = await t.mutation(signUpRef, { accountId: "alice" });
     await t.mutation(signInRef, { accountId: "alice" });
 
-    await t
+    const revoked = await t
       .withIdentity(sessionIdentity(bundle))
       .mutation(revokeAllSessionsRef, { userId: bundle.userId });
+    expect(revoked).toBe(2);
     expect(await sessionIdsOf(t, bundle.userId)).toEqual([]);
   });
 
@@ -258,7 +339,9 @@ describe("ctx.convexAuth.revokeAllSessions", () => {
     const t = setup();
     const bundle = await t.mutation(signUpRef, { accountId: "alice" });
 
-    await t.mutation(revokeAllSessionsRef, { userId: bundle.userId });
+    expect(
+      await t.mutation(revokeAllSessionsRef, { userId: bundle.userId }),
+    ).toBe(1);
     expect(await sessionIdsOf(t, bundle.userId)).toEqual([]);
   });
 
@@ -267,17 +350,38 @@ describe("ctx.convexAuth.revokeAllSessions", () => {
     const alice = await t.mutation(signUpRef, { accountId: "alice" });
     const bob = await t.mutation(signUpRef, { accountId: "bob" });
 
-    await t.mutation(revokeAllSessionsRef, { userId: alice.userId });
-    expect(await sessionIdsOf(t, alice.userId)).toEqual([]);
+    expect(
+      await t.mutation(revokeAllSessionsRef, { userId: alice.userId }),
+    ).toBe(1);
     expect(await sessionIdsOf(t, bob.userId)).toEqual([
       sessionIdentity(bob).subject,
     ]);
   });
 
-  test("does nothing for a user with no sessions", async () => {
+  test("deletes expired sessions without counting them", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const t = setup();
+      const bundle = await t.mutation(signUpRef, { accountId: "alice" });
+      // Past the default 30-day inactivity timeout.
+      vi.advanceTimersByTime(31 * 24 * 60 * 60 * 1000);
+      await t.mutation(signInRef, { accountId: "alice" });
+
+      expect(
+        await t.mutation(revokeAllSessionsRef, { userId: bundle.userId }),
+      ).toBe(1);
+      expect(await sessionIdsOf(t, bundle.userId)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("returns 0 for a user with no sessions", async () => {
     const t = setup();
-    await t.mutation(revokeAllSessionsRef, { userId: "nobody" });
-    expect(await sessionIdsOf(t, "nobody")).toEqual([]);
+    expect(await t.mutation(revokeAllSessionsRef, { userId: "nobody" })).toBe(
+      0,
+    );
   });
 });
 

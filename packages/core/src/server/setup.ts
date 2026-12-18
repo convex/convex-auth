@@ -182,7 +182,7 @@ export type AuthCore<UsersTable extends string = string> = {
  * Token and session lifetimes are configurable here. The access-token TTL
  * defaults to 1m, and `sessionMaxLifetimeSeconds` to 30d.
  * `refreshInactivityTimeoutSeconds` defaults to the max lifetime and cannot
- * exceed it. Neither may be shorter than 30 seconds. The access-token TTL must be shorter than the inactivity timeout,
+ * exceed it. The access-token TTL must be shorter than the inactivity timeout,
  * and (since the client refreshes shortly before expiry) comfortably longer
  * than a few seconds.
  *
@@ -219,8 +219,7 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
    * How long in seconds a session may go without refreshing before it
    * expires.
    *
-   * Cannot exceed `sessionMaxLifetimeSeconds`, and cannot be shorter than 30
-   * seconds.
+   * Cannot exceed `sessionMaxLifetimeSeconds`.
    *
    * A connected client refreshes about once per access-token TTL, so this is
    * how long a client may stay away (closed, offline, asleep) and still
@@ -230,25 +229,19 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
    * exist: a session expires this long after its last refresh, under the
    * value configured when it is checked. Lowering it thus ends sessions that
    * have gone longer than the new value without refreshing.
-   *
-   * The core also stores the value, for the background loops that delete
-   * expired sessions. They pick up a changed value at the next sign-in or
-   * refresh after the deploy.
    */
   refreshInactivityTimeoutSeconds?: number;
   /**
    * How long in seconds a session may last.
    *
-   * Defaults to 30 days, and cannot be shorter than 30 seconds. Once it is
-   * reached, the user has to sign in again.
+   * Defaults to 30 days. Once it is reached, the user has to sign in again.
    *
    * A session expires at the sooner of this and its refresh inactivity timeout
    * (`refreshInactivityTimeoutSeconds`).
    *
    * Changes to this value apply to every session, including ones that already
    * exist: a session expires this long after it was created, under the value
-   * configured when it is checked. Like the inactivity timeout, the core stores
-   * it for the background loops.
+   * configured when it is checked.
    */
   sessionMaxLifetimeSeconds?: number;
 }): AuthCore<UsersTable> {
@@ -324,17 +317,37 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
     const onSignInHandle = async (): Promise<string | undefined> =>
       onSignIn === undefined ? undefined : await createFunctionHandle(onSignIn);
 
-    /** Revoke the given sessions (as `listSessions` lists them). */
+    /**
+     * Revoke the given sessions (as `listSessions` lists them) and count the
+     * active ones revoked. Expired sessions are deleted too, but not counted. A
+     * session expires one inactivity timeout after it last refreshed, or one
+     * max lifetime after it was created, whichever comes first.
+     */
     const revokeListedSessions = async (
       ctx: GenericMutationCtx<GenericDataModel>,
-      sessions: { sessionId: string }[],
-    ): Promise<void> => {
+      sessions: {
+        sessionId: string;
+        creationTime: number;
+        lastRefreshedAt: number;
+      }[],
+    ): Promise<number> => {
       if (sessions.length === 0) {
-        return;
+        return 0;
       }
-      await ctx.runMutation(component.public.revokeSessions, {
-        sessionIds: sessions.map(({ sessionId }) => sessionId),
-      });
+      const revoked = new Set(
+        await ctx.runMutation(component.public.revokeSessions, {
+          sessionIds: sessions.map(({ sessionId }) => sessionId),
+        }),
+      );
+      const maxLifetimeMs = ttl.sessionMaxLifetimeSeconds * 1000;
+      const inactivityTimeoutMs = ttl.refreshInactivityTimeoutSeconds * 1000;
+      const now = Date.now();
+      return sessions.filter(
+        ({ sessionId, creationTime, lastRefreshedAt }) =>
+          revoked.has(sessionId) &&
+          lastRefreshedAt + inactivityTimeoutMs > now &&
+          creationTime + maxLifetimeMs > now,
+      ).length;
     };
 
     // The helpers close over the live ctx.
@@ -372,10 +385,10 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
           },
         );
       },
-      revokeOtherSessions: async (): Promise<void> => {
+      revokeOtherSessions: async (): Promise<number> => {
         const identity = await ctx.auth.getUserIdentity();
         if (identity === null) {
-          return;
+          return 0;
         }
         const currentSessionId = identity.subject;
         const session = await ctx.runQuery(component.public.getSession, {
@@ -383,21 +396,21 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
         });
         // A revoked current session can't sign out other sessions.
         if (session === null) {
-          return;
+          return 0;
         }
         const sessions = await ctx.runQuery(component.public.listSessions, {
           userId: session.userId,
         });
-        await revokeListedSessions(
+        return await revokeListedSessions(
           ctx,
           sessions.filter(({ sessionId }) => sessionId !== currentSessionId),
         );
       },
-      revokeAllSessions: async (userId: string): Promise<void> => {
+      revokeAllSessions: async (userId: string): Promise<number> => {
         const sessions = await ctx.runQuery(component.public.listSessions, {
           userId,
         });
-        await revokeListedSessions(ctx, sessions);
+        return await revokeListedSessions(ctx, sessions);
       },
     });
 

@@ -346,7 +346,9 @@ export type BoundAuthHelpers<Profile> = {
   createUser(args: { profile: Profile }): Promise<{ userId: string }>;
   /**
    * Revokes every session of the signed-in user other than the current one
-   * (the JWT's subject). Does nothing when not authenticated.
+   * (the JWT's subject). Returns the number of active (non-expired)
+   * sessions revoked; returns 0 when not authenticated. Expired sessions are
+   * deleted as well, but not counted.
    *
    * NOTE: Callers should only invoke this function after verifying that the
    * logged in user truly owns the session, via confirming an authentication
@@ -355,10 +357,11 @@ export type BoundAuthHelpers<Profile> = {
    *
    * @internal until we solidify the full session lifecycle
    */
-  revokeOtherSessions(): Promise<void>;
+  revokeOtherSessions(): Promise<number>;
   /**
    * Revokes every session of the given user, including the caller's own if
-   * it belongs to that user.
+   * it belongs to that user. Returns the number of active (non-expired)
+   * sessions revoked. Expired sessions are deleted as well, but not counted.
    *
    * For flows that prove ownership of an account without a trusted current
    * session, such as password recovery. Revoke before minting the new
@@ -370,7 +373,7 @@ export type BoundAuthHelpers<Profile> = {
    *
    * @internal until we solidify the full session lifecycle
    */
-  revokeAllSessions(userId: string): Promise<void>;
+  revokeAllSessions(userId: string): Promise<number>;
 };
 
 /**

@@ -1,5 +1,4 @@
 import { defineComponent } from "convex/server";
-import batchWorker from "@convex-dev/batch-worker/convex.config.js";
 
 /**
  * The core auth component.
@@ -14,15 +13,11 @@ import batchWorker from "@convex-dev/batch-worker/convex.config.js";
  * `${CONVEX_CLOUD_URL}/.well-known/jwks.json`, and tokens minted here carry
  * `iss = ${CONVEX_CLOUD_URL}/components/auth`.
  *
- * Mounts the batch worker component, which runs the background loops that
- * erase expired sessions (see cleanup.ts).
- *
  * It does NOT know about any specific sign-in method. Methods hand it identity
  * claims (see ../lib/types) and the core turns that into a session + JWT.
  *
  * Apps install it from `@convex-dev/auth/convex.config.js`.
  */
 const component = defineComponent("auth");
-component.use(batchWorker);
 
 export default component;
