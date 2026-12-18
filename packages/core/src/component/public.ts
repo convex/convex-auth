@@ -81,7 +81,7 @@ async function issueSession(
   ttl: TtlConfig,
 ): Promise<TokenBundle> {
   const now = Date.now();
-  const lifetimesChanged = await recordTtlConfig(ctx, ttl);
+  await recordTtlConfig(ctx, ttl);
   await evictLeastRecentlyRefreshedSessions(ctx, userId);
   const sessionId = await ctx.db.insert("sessions", {
     userId,
@@ -106,7 +106,6 @@ async function issueSession(
   await scheduleSessionCleanup(ctx, {
     refreshInactivityTimeoutSeconds: ttl.refreshInactivityTimeoutSeconds,
     sessionMaxLifetimeSeconds: ttl.sessionMaxLifetimeSeconds,
-    lifetimesChanged,
   });
   return {
     accessToken,
@@ -369,13 +368,12 @@ export const refresh = mutation({
     // throw unconditionally.
     const ttl = validateTtlConfig(args);
     const now = Date.now();
-    // A changed lifetime can expire other sessions right away (or later than
-    // the loops planned), thus the loops run again with the stored new values.
+    // A changed lifetime can expire other sessions sooner (or later) than the
+    // loops planned, thus the loops are pinged with the stored new values.
     if (await recordTtlConfig(ctx, ttl)) {
       await scheduleSessionCleanup(ctx, {
         refreshInactivityTimeoutSeconds: ttl.refreshInactivityTimeoutSeconds,
         sessionMaxLifetimeSeconds: ttl.sessionMaxLifetimeSeconds,
-        lifetimesChanged: true,
       });
     }
 

@@ -11,6 +11,11 @@
 // The lifetimes are set by the app and the loops see updated values any time
 // a session is created or refreshed (see `recordTtlConfig`).
 //
+// A loop stays in the batch worker's running state while there is a session:
+// once nothing is expired, it sleeps until the oldest row expires. A sign-in
+// pings a running loop at the cost of one read. The loop goes idle when no row
+// is left, and the next sign-in starts it again.
+//
 // The loops are tuned to be conservative in batch size and throughput.
 // Typically they process few sessions at a time, but when many expire at once
 // (e.g. after a lifetime is lowered), each erased session schedules the
@@ -44,47 +49,56 @@ export const BATCH_INTERVAL_MS = 2_000;
 
 /**
  * What a worker mutation returns to the batch worker: the cursor to move back
- * to when resuming, if it found a row now unexpired, and a wait before the
- * next batch, if this one was full.
+ * to when resuming, if it found a row now unexpired, and how long the loop
+ * waits before its next run. That is a short wait after a full batch, or else
+ * the time until the oldest row left expires. With neither, the loop runs
+ * again right away.
  */
 function workerResult(
   batchLength: number,
   resumeAtTimestamp: number | undefined,
+  nextExpiresAt: number | undefined,
 ): { cursor?: number; debounceMs?: number } | null {
-  const full = batchLength >= BATCH_SIZE;
-  if (resumeAtTimestamp === undefined && !full) {
+  let debounceMs: number | undefined;
+  if (batchLength >= BATCH_SIZE) {
+    debounceMs = BATCH_INTERVAL_MS;
+  } else if (resumeAtTimestamp === undefined && nextExpiresAt !== undefined) {
+    // (A row that was kept expires before `nextExpiresAt`, thus the next run
+    // looks for the oldest row again.)
+    debounceMs = sleepMs(nextExpiresAt - Date.now());
+  }
+  if (resumeAtTimestamp === undefined && debounceMs === undefined) {
     return null;
   }
   return {
     ...(resumeAtTimestamp !== undefined && { cursor: resumeAtTimestamp }),
-    ...(full && { debounceMs: BATCH_INTERVAL_MS }),
+    ...(debounceMs !== undefined && { debounceMs }),
   };
 }
 
 // The longest a loop sleeps between checks.
 const MAX_SLEEP_MS = 24 * 60 * 60 * 1000;
 
+// How long past an expiry a loop sleeps, so that the row has expired when the
+// loop looks.
+const EXPIRY_MARGIN_MS = 60 * 1000;
+
 /**
  * Make sure that both background cleanup loops run.
  *
  * Call this function after a session starts, and after the stored lifetimes
- * change. Pass the lifetimes that are stored now, and whether the stored
- * lifetimes just changed.
+ * change. Pass the lifetimes that are stored now.
  *
- * When the lifetimes haven't changed, each loop will run again the sooner of
- * its next scheduled wakeup or the expiration time of the current session
- * under that loop's lifetime.
- *
- * If the lifetimes have changed, the loops will be scheduled to run
- * immediately so they expire sessions that might currently be older than
- * the new lifetimes.
+ * A loop that is idle starts, and runs first when the new session expires. A
+ * loop that is running is left alone, unless its lifetime got shorter: the
+ * batch worker then pulls the loop's next run earlier, to at most one new
+ * lifetime from now.
  */
 export async function scheduleSessionCleanup(
   ctx: MutationCtx,
   opts: {
     refreshInactivityTimeoutSeconds: number;
     sessionMaxLifetimeSeconds: number;
-    lifetimesChanged: boolean;
   },
 ) {
   await ping(ctx, components.batchWorker, {
@@ -92,21 +106,20 @@ export async function scheduleSessionCleanup(
     workQuery: internal.cleanup.getExpiredTokens,
     workerMutation: internal.cleanup.deleteExpiredTokens,
     config: {
-      debounceMs: opts.lifetimesChanged
-        ? 0
-        : opts.refreshInactivityTimeoutSeconds * 1000,
+      debounceMs: sleepMs(opts.refreshInactivityTimeoutSeconds * 1000),
     },
   });
   await ping(ctx, components.batchWorker, {
     name: MAX_LIFETIME_WORKER_NAME,
     workQuery: internal.cleanup.getSessionsPastMaxLifetime,
     workerMutation: internal.cleanup.deleteSessionsPastMaxLifetime,
-    config: {
-      debounceMs: opts.lifetimesChanged
-        ? 0
-        : opts.sessionMaxLifetimeSeconds * 1000,
-    },
+    config: { debounceMs: sleepMs(opts.sessionMaxLifetimeSeconds * 1000) },
   });
+}
+
+/** How long a loop sleeps for a row that expires `msUntilExpiry` from now. */
+function sleepMs(msUntilExpiry: number): number {
+  return Math.min(MAX_SLEEP_MS, Math.max(0, msUntilExpiry) + EXPIRY_MARGIN_MS);
 }
 
 // --- The inactivity loop ---------------------------------------------------
@@ -114,7 +127,12 @@ export async function scheduleSessionCleanup(
 const vTokenEvents = v.array(v.object({ id: v.id("refreshTokens") }));
 
 const inactivityValidators = defineBatchWorkerValidators({
-  batch: { events: vTokenEvents },
+  batch: {
+    events: vTokenEvents,
+    // When the oldest token that is not expired yet expires. Not set with a
+    // full batch.
+    nextExpiresAt: v.optional(v.number()),
+  },
   // The cursor is the `_creationTime` of the last issued token that the loop
   // handled. Every issued token below it is gone (see `deleteExpiredTokens`),
   // thus the next scan starts at it and does not read their tombstones.
@@ -133,8 +151,9 @@ const inactivityValidators = defineBatchWorkerValidators({
  * Scanning `issued` tokens oldest first finds inactive sessions in the order
  * in which they expired.
  *
- * When no token is expired, the loop goes idle. It wakes up again when the
- * remaining oldest token expires (or after `MAX_SLEEP_MS`, if sooner).
+ * Unless the batch is full, it also says when the oldest token left expires,
+ * and the loop sleeps until then (or for `MAX_SLEEP_MS`, if sooner). The loop
+ * goes idle when no token is left.
  */
 export const getExpiredTokens = internalQuery({
   args: inactivityValidators.vQueryArgs,
@@ -148,6 +167,7 @@ export const getExpiredTokens = internalQuery({
     }
     const timeoutSeconds = stored.refreshInactivityTimeoutSeconds;
     const now = Date.now();
+    const expiredUpTo = now - timeoutSeconds * 1000;
     const expired = await ctx.db
       .query("refreshTokens")
       .withIndex("by_state", (q) =>
@@ -155,39 +175,37 @@ export const getExpiredTokens = internalQuery({
           .eq("state", "issued")
           .eq("retiredAt", undefined)
           .gte("_creationTime", args.cursor ?? 0)
-          .lte("_creationTime", now - timeoutSeconds * 1000),
+          .lte("_creationTime", expiredUpTo),
       )
       .take(BATCH_SIZE);
-    if (expired.length > 0) {
-      return {
-        kind: "work" as const,
-        batch: { events: expired.map((row) => ({ id: row._id })) },
-        cursor: expired[expired.length - 1]._creationTime,
-      };
-    }
-    // Nothing to erase now. Idle the loop until the oldest token is ready to
-    // expire, or `MAX_SLEEP_MS`.
-    const oldest = await ctx.db
-      .query("refreshTokens")
-      .withIndex("by_state", (q) =>
-        q
-          .eq("state", "issued")
-          .eq("retiredAt", undefined)
-          .gte("_creationTime", args.cursor ?? 0),
-      )
-      .first();
-    if (oldest === null) {
+    // After a full batch the loop comes back for more. Otherwise it sleeps
+    // until the oldest token left expires.
+    const next =
+      expired.length < BATCH_SIZE
+        ? await ctx.db
+            .query("refreshTokens")
+            .withIndex("by_state", (q) =>
+              q
+                .eq("state", "issued")
+                .eq("retiredAt", undefined)
+                .gt("_creationTime", expiredUpTo),
+            )
+            .first()
+        : null;
+    if (expired.length === 0 && next === null) {
       return { kind: "idle" as const };
     }
     return {
-      kind: "idle" as const,
-      timeoutMs: Math.min(
-        MAX_SLEEP_MS,
-        Math.max(
-          0,
-          refreshTokenInactivityExpiresAt(oldest, timeoutSeconds) - Date.now(),
-        ),
-      ),
+      kind: "work" as const,
+      batch: {
+        events: expired.map((row) => ({ id: row._id })),
+        ...(next !== null && {
+          nextExpiresAt: refreshTokenInactivityExpiresAt(next, timeoutSeconds),
+        }),
+      },
+      ...(expired.length > 0 && {
+        cursor: expired[expired.length - 1]._creationTime,
+      }),
     };
   },
 });
@@ -204,7 +222,7 @@ export const getExpiredTokens = internalQuery({
 export const deleteExpiredTokens = internalMutation({
   args: inactivityValidators.vMutationArgs,
   returns: inactivityValidators.vMutationReturns,
-  handler: async (ctx, { events }) => {
+  handler: async (ctx, { events, nextExpiresAt }) => {
     const stored = await storedTtlConfig(ctx);
     if (stored === null) {
       throw new Error(
@@ -237,7 +255,7 @@ export const deleteExpiredTokens = internalMutation({
         await ctx.db.delete("refreshTokens", token._id);
       }
     }
-    return workerResult(events.length, resumeAtTimestamp);
+    return workerResult(events.length, resumeAtTimestamp, nextExpiresAt);
   },
 });
 
@@ -246,7 +264,12 @@ export const deleteExpiredTokens = internalMutation({
 const vSessionEvents = v.array(v.object({ id: v.id("sessions") }));
 
 const maxLifetimeValidators = defineBatchWorkerValidators({
-  batch: { events: vSessionEvents },
+  batch: {
+    events: vSessionEvents,
+    // When the oldest session that is not expired yet expires. Not set with a
+    // full batch.
+    nextExpiresAt: v.optional(v.number()),
+  },
   // The cursor is the `_creationTime` of the last session that the loop
   // handled. Every session older than it is gone (see
   // `deleteSessionsPastMaxLifetime`), thus the next scan starts at it and
@@ -263,11 +286,11 @@ const maxLifetimeValidators = defineBatchWorkerValidators({
  * Find the next batch of sessions that are past the max lifetime.
  *
  * Scanning the sessions oldest first finds them in the order in which they
- * reach it. When none is past it, the loop goes idle, with a timeout that
- * wakes it when the oldest remaining session reaches it (or after
- * `MAX_SLEEP_MS`, if sooner). That session may since have been erased
- * otherwise, in which case the wake-up finds nothing and sleeps until the
- * next one.
+ * reach it. Unless the batch is full, it also says when the oldest session
+ * left reaches it, and the loop sleeps until then (or for `MAX_SLEEP_MS`, if
+ * sooner). That session may since have been erased otherwise, in which case
+ * the wake-up finds nothing and sleeps until the next one. The loop goes idle
+ * when no session is left.
  */
 export const getSessionsPastMaxLifetime = internalQuery({
   args: maxLifetimeValidators.vQueryArgs,
@@ -280,41 +303,40 @@ export const getSessionsPastMaxLifetime = internalQuery({
     }
     const maxLifetimeSeconds = stored.sessionMaxLifetimeSeconds;
     const now = Date.now();
+    const expiredUpTo = now - maxLifetimeSeconds * 1000;
     const expired = await ctx.db
       .query("sessions")
       .withIndex("by_creation_time", (q) =>
         q
           .gte("_creationTime", args.cursor ?? 0)
-          .lte("_creationTime", now - maxLifetimeSeconds * 1000),
+          .lte("_creationTime", expiredUpTo),
       )
       .take(BATCH_SIZE);
-    if (expired.length > 0) {
-      return {
-        kind: "work" as const,
-        batch: { events: expired.map((row) => ({ id: row._id })) },
-        cursor: expired[expired.length - 1]._creationTime,
-      };
-    }
-    // Nothing to erase now. Idle the loop until the oldest session is ready to
-    // expire, or `MAX_SLEEP_MS`.
-    const oldest = await ctx.db
-      .query("sessions")
-      .withIndex("by_creation_time", (q) =>
-        q.gte("_creationTime", args.cursor ?? 0),
-      )
-      .first();
-    if (oldest === null) {
+    // After a full batch the loop comes back for more. Otherwise it sleeps
+    // until the oldest session left expires.
+    const next =
+      expired.length < BATCH_SIZE
+        ? await ctx.db
+            .query("sessions")
+            .withIndex("by_creation_time", (q) =>
+              q.gt("_creationTime", expiredUpTo),
+            )
+            .first()
+        : null;
+    if (expired.length === 0 && next === null) {
       return { kind: "idle" as const };
     }
     return {
-      kind: "idle" as const,
-      timeoutMs: Math.min(
-        MAX_SLEEP_MS,
-        Math.max(
-          0,
-          sessionMaxLifetimeExpiresAt(oldest, maxLifetimeSeconds) - Date.now(),
-        ),
-      ),
+      kind: "work" as const,
+      batch: {
+        events: expired.map((row) => ({ id: row._id })),
+        ...(next !== null && {
+          nextExpiresAt: sessionMaxLifetimeExpiresAt(next, maxLifetimeSeconds),
+        }),
+      },
+      ...(expired.length > 0 && {
+        cursor: expired[expired.length - 1]._creationTime,
+      }),
     };
   },
 });
@@ -331,7 +353,7 @@ export const getSessionsPastMaxLifetime = internalQuery({
 export const deleteSessionsPastMaxLifetime = internalMutation({
   args: maxLifetimeValidators.vMutationArgs,
   returns: maxLifetimeValidators.vMutationReturns,
-  handler: async (ctx, { events }) => {
+  handler: async (ctx, { events, nextExpiresAt }) => {
     const stored = await storedTtlConfig(ctx);
     if (stored === null) {
       throw new Error(
@@ -356,6 +378,6 @@ export const deleteSessionsPastMaxLifetime = internalMutation({
       }
       await deleteSession(ctx, session._id);
     }
-    return workerResult(events.length, resumeAtTimestamp);
+    return workerResult(events.length, resumeAtTimestamp, nextExpiresAt);
   },
 });
