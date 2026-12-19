@@ -42,8 +42,10 @@ import {
   GenericDataModel,
   WithoutSystemFields,
 } from "convex/server";
+import { constantTimeEqual } from "@oslojs/crypto/subtle";
+import { encodeHexLowerCase } from "@oslojs/encoding";
 import { Value } from "convex/values";
-import { Scrypt } from "lucia";
+import { scrypt } from "hash-wasm";
 
 /**
  * The available options to a {@link Password} provider for Convex Auth.
@@ -106,7 +108,7 @@ export interface PasswordConfig<DataModel extends GenericDataModel> {
 /**
  * Email and password authentication provider.
  *
- * Passwords are by default hashed using Scrypt from Lucia.
+ * Passwords are by default hashed using Scrypt.
  * You can customize the hashing via the `crypto` option.
  *
  * Email verification is not required unless you pass
@@ -245,14 +247,48 @@ export function Password<DataModel extends GenericDataModel>(
     },
     crypto: {
       async hashSecret(password: string) {
-        return await new Scrypt().hash(password);
+        const salt = encodeHexLowerCase(
+          crypto.getRandomValues(new Uint8Array(16)),
+        );
+        const key = await deriveScryptKey(password, salt);
+        return `${salt}:${encodeHexLowerCase(key)}`;
       },
       async verifySecret(password: string, hash: string) {
-        return await new Scrypt().verify(hash, password);
+        const parts = hash.split(":");
+        if (parts.length !== 2) {
+          return false;
+        }
+        const [salt, key] = parts;
+        const expectedKey = encodeHexLowerCase(
+          await deriveScryptKey(password, salt),
+        );
+        const encoder = new TextEncoder();
+        return constantTimeEqual(
+          encoder.encode(expectedKey),
+          encoder.encode(key.toLowerCase()),
+        );
       },
     },
     extraProviders: [config.reset, config.verify],
     ...config,
+  });
+}
+
+// Secrets are hashed inside a mutation, which can run for at most 1 second.
+// Scrypt in plain JavaScript can take longer than that, so this uses WebAssembly.
+//
+// The parameters, the NFKC normalization, and the use of the hex string (not
+// the decoded bytes) as the salt match Lucia's `Scrypt`, which made the hashes
+// stored by earlier versions. Changing any of them breaks existing passwords.
+async function deriveScryptKey(password: string, salt: string) {
+  return await scrypt({
+    password: password.normalize("NFKC"),
+    salt,
+    costFactor: 16384,
+    blockSize: 16,
+    parallelism: 1,
+    hashLength: 64,
+    outputType: "binary",
   });
 }
 
