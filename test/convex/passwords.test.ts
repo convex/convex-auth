@@ -65,6 +65,54 @@ test("sign up with password", async () => {
   });
 });
 
+test("sign in with a password hashed by an earlier version", async () => {
+  setupEnv();
+  const t = convexTest(schema);
+  const email = "sarah@gmail.com";
+  // The ligature and the decomposed accent check the NFKC normalization.
+  const password = "o\uFB03ce cafe\u0301 44448888";
+  // `new Scrypt().hash(password)` from lucia 3.2.0, the previous default hasher
+  const secret =
+    "f8bef9514a1c520d42d90791bb11e674:56144eac79edb64497dcc14c1d516e9e7f569a8b94c6ad102d69db8494ba189a71a7bfc41480f0b5d0193d2a7a2a2e58441fe5b822ff61d8cf6102d44a8aaf1b";
+
+  await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", { email });
+    await ctx.db.insert("authAccounts", {
+      userId,
+      provider: "password",
+      providerAccountId: email,
+      secret,
+    });
+  });
+
+  const { tokens } = await t.action(api.auth.signIn, {
+    provider: "password",
+    params: { email, password, flow: "signIn" },
+  });
+  expect(tokens).not.toBeNull();
+
+  await expect(
+    t.action(api.auth.signIn, {
+      provider: "password",
+      params: { email, password: `${password}x`, flow: "signIn" },
+    }),
+  ).rejects.toThrow("InvalidSecret");
+});
+
+test("new password hashes keep the stored format", async () => {
+  setupEnv();
+  const t = convexTest(schema);
+  await t.action(api.auth.signIn, {
+    provider: "password",
+    params: { email: "sarah@gmail.com", password: "44448888", flow: "signUp" },
+  });
+
+  await t.run(async (ctx) => {
+    const account = await ctx.db.query("authAccounts").unique();
+    expect(account?.secret).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+  });
+});
+
 test("sign up with password and verify email", async () => {
   setupEnv();
   const t = convexTest(schema);
