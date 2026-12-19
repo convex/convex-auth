@@ -149,4 +149,4 @@ directory (see the example's own README):
 
 The tests of the examples run as part of `pnpm test` at the repo root.
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for how to develop in this repo.
+See [CONTRIBUTING.md](https://github.com/convex/convex-auth/blob/main/CONTRIBUTING.md) for how to develop in this repo.
