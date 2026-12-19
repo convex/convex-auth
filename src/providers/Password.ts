@@ -43,7 +43,7 @@ import {
   WithoutSystemFields,
 } from "convex/server";
 import { constantTimeEqual } from "@oslojs/crypto/subtle";
-import { decodeHex, encodeHexLowerCase } from "@oslojs/encoding";
+import { encodeHexLowerCase } from "@oslojs/encoding";
 import { Value } from "convex/values";
 import { scrypt } from "hash-wasm";
 
@@ -259,9 +259,13 @@ export function Password<DataModel extends GenericDataModel>(
           return false;
         }
         const [salt, key] = parts;
-        return constantTimeEqual(
+        const expectedKey = encodeHexLowerCase(
           await deriveScryptKey(password, salt),
-          decodeHex(key),
+        );
+        const encoder = new TextEncoder();
+        return constantTimeEqual(
+          encoder.encode(expectedKey),
+          encoder.encode(key.toLowerCase()),
         );
       },
     },

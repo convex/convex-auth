@@ -113,6 +113,34 @@ test("new password hashes keep the stored format", async () => {
   });
 });
 
+test("a malformed stored hash counts as a wrong password", async () => {
+  setupEnv();
+  const t = convexTest(schema);
+  const email = "sarah@gmail.com";
+
+  await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", { email });
+    await ctx.db.insert("authAccounts", {
+      userId,
+      provider: "password",
+      providerAccountId: email,
+      secret: `${"ab".repeat(16)}:not-hex`,
+    });
+  });
+
+  await expect(
+    t.action(api.auth.signIn, {
+      provider: "password",
+      params: { email, password: "44448888", flow: "signIn" },
+    }),
+  ).rejects.toThrow("InvalidSecret");
+
+  await t.run(async (ctx) => {
+    const limits = await ctx.db.query("authRateLimits").collect();
+    expect(limits).toMatchObject([{ attemptsLeft: 9 }]);
+  });
+});
+
 test("sign up with password and verify email", async () => {
   setupEnv();
   const t = convexTest(schema);
