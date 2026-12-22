@@ -1,5 +1,6 @@
 import { setupConvexAuth } from "@convex-dev/auth/server";
 import { setupApple } from "@convex-dev/auth/methods/apple/server";
+import { setupClaude } from "@convex-dev/auth/methods/claude/server";
 import { setupDiscord } from "@convex-dev/auth/methods/discord/server";
 import { setupEmailMagicLink } from "@convex-dev/auth/methods/email-magic-link/server";
 import { setupEmailPassword } from "@convex-dev/auth/methods/email-password/server";
@@ -112,3 +113,8 @@ export const { startSignInWithDiscord, completeSignInWithDiscord } =
     component: components.authDiscord,
     allowedRedirectOrigins,
   }).attachUserCallbacks({ createUser: internal.users.createUserDiscord });
+
+export const { startSignInWithClaude, completeSignInWithClaude } = setupClaude(
+  auth,
+  { component: components.authClaude, allowedRedirectOrigins },
+).attachUserCallbacks({ createUser: internal.users.createUserClaude });

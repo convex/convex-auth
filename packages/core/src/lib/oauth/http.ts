@@ -95,6 +95,11 @@ export function buildCallbackRouter<Request extends ClaimedRequest>(options: {
    * standard `access_denied` that is always handled.
    */
   extraDeniedErrorCodes?: string[];
+  /**
+   * Accepted RFC 9207 `iss` callback parameters. When set, the callback must
+   * carry one of these values in its `iss` query or form parameter.
+   */
+  callbackIssuers?: string[];
 }): HttpRouter {
   const handler = httpActionGeneric(async (ctx, request) => {
     const url = new URL(request.url);
@@ -135,6 +140,7 @@ export function buildCallbackRouter<Request extends ClaimedRequest>(options: {
       code: fields.get("code"),
       error: fields.get("error"),
       errorDescription: fields.get("error_description"),
+      iss: fields.get("iss"),
     };
     return await runCallback<Request>({
       path: url.pathname,
@@ -145,6 +151,7 @@ export function buildCallbackRouter<Request extends ClaimedRequest>(options: {
       exchangeConfig: options.exchangeConfig,
       callbackParams: options.sanitizeParams?.(fields),
       extraDeniedErrorCodes: options.extraDeniedErrorCodes,
+      callbackIssuers: options.callbackIssuers,
       redirectStatus: request.method === "POST" ? 303 : 302,
     });
   });

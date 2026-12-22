@@ -7,6 +7,7 @@ import { AuthClient } from "../../browser/sessionManager.ts";
 import { InMemoryStorage } from "../../browser/storage.ts";
 import { useAuthToken } from "../../react/index.tsx";
 import { AuthProvider, useAuth } from "../../react/client.tsx";
+import { useSignInWithClaude } from "../claude/react.ts";
 import { useSignInWithDiscord } from "../discord/react.ts";
 import { useSignInWithGithub } from "../github/react.ts";
 import { useSignInWithGoogle } from "../google/react.ts";
@@ -65,6 +66,16 @@ const discordApi = {
   ) as OauthProviderApi["startSignIn"],
   completeSignInWithDiscord: makeFunctionReference<"mutation">(
     "auth:completeSignInWithDiscord",
+  ) as OauthProviderApi["completeSignIn"],
+};
+
+/** The part of a generated `api.auth` the Claude hook reads. */
+const claudeApi = {
+  startSignInWithClaude: makeFunctionReference<"mutation">(
+    "auth:startSignInWithClaude",
+  ) as OauthProviderApi["startSignIn"],
+  completeSignInWithClaude: makeFunctionReference<"mutation">(
+    "auth:completeSignInWithClaude",
   ) as OauthProviderApi["completeSignIn"],
 };
 
@@ -276,6 +287,35 @@ describe("OAuth React client", () => {
       providerName: "discord",
       state: "state-3",
       completeSignIn: "auth:completeSignInWithDiscord",
+    });
+  });
+
+  test("useSignInWithClaude starts a flow with the Claude references", async () => {
+    stubReactNative();
+    const { result, convexMutation, storage } = renderOAuth(() => ({
+      auth: useAuth(),
+      oauth: useSignInWithClaude(claudeApi),
+    }));
+    await waitFor(() => expect(result.current.auth.isLoading).toBe(false));
+    convexMutation.mockResolvedValueOnce({
+      redirect: "https://auth.claude.com/oauth/authorize",
+      state: "state-4",
+    });
+
+    await act(async () => {
+      await result.current.oauth.signIn({
+        redirectTo: "http://localhost/app",
+      });
+    });
+
+    expect(convexMutation).toHaveBeenCalledExactlyOnceWith(
+      claudeApi.startSignInWithClaude,
+      { redirectTo: "http://localhost/app" },
+    );
+    expect(readFlow(storage)).toEqual({
+      providerName: "claude",
+      state: "state-4",
+      completeSignIn: "auth:completeSignInWithClaude",
     });
   });
 

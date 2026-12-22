@@ -4,8 +4,8 @@
  *
  * OAuth is registered by default in `ConvexAuthProvider` and
  * `ConvexAuthNextjsProvider`. If you set their `ambientSignIns` prop, include
- * {@link oauth} yourself. The Google, Apple, GitHub and Discord methods have
- * their own hooks, at `@convex-dev/auth/methods/<provider>/react`.
+ * {@link oauth} yourself. The Google, Apple, GitHub, Discord, and Claude
+ * methods have their own hooks, at `@convex-dev/auth/methods/<provider>/react`.
  * {@link useOauth} returns the state that isn't tied to one provider.
  *
  * Under Next.js, add each provider's `completeSignIn*` function to the auth

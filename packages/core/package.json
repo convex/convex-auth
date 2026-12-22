@@ -254,6 +254,20 @@
       "types": "./dist/methods/discord/react.d.ts",
       "default": "./dist/methods/discord/react.js"
     },
+    "./methods/claude/server": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/methods/claude/server.d.ts"
+      },
+      "types": "./dist/methods/claude/server.d.ts",
+      "default": "./dist/methods/claude/server.js"
+    },
+    "./methods/claude/react": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/methods/claude/react.d.ts"
+      },
+      "types": "./dist/methods/claude/react.d.ts",
+      "default": "./dist/methods/claude/react.js"
+    },
     "./components/username/convex.config.js": {
       "convex-auth-internal-types": {
         "types": "./dist/internal-types/components/username/convex.config.d.ts"
@@ -485,7 +499,36 @@
       "types": "./dist/components/discord/_generated/component.d.ts",
       "default": "./dist/components/discord/_generated/component.js"
     },
-    "./components/discord/test": "./src/testing/discord.ts"
+    "./components/discord/test": "./src/testing/discord.ts",
+    "./components/claude/convex.config.js": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/claude/convex.config.d.ts"
+      },
+      "types": "./dist/components/claude/convex.config.d.ts",
+      "default": "./dist/components/claude/convex.config.js"
+    },
+    "./components/claude/convex.config": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/claude/convex.config.d.ts"
+      },
+      "types": "./dist/components/claude/convex.config.d.ts",
+      "default": "./dist/components/claude/convex.config.js"
+    },
+    "./components/claude/_generated/component.js": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/claude/_generated/component.d.ts"
+      },
+      "types": "./dist/components/claude/_generated/component.d.ts",
+      "default": "./dist/components/claude/_generated/component.js"
+    },
+    "./components/claude/_generated/component": {
+      "convex-auth-internal-types": {
+        "types": "./dist/internal-types/components/claude/_generated/component.d.ts"
+      },
+      "types": "./dist/components/claude/_generated/component.d.ts",
+      "default": "./dist/components/claude/_generated/component.js"
+    },
+    "./components/claude/test": "./src/testing/claude.ts"
   },
   "dependencies": {
     "@convex-dev/batch-worker": "^0.3.2",
