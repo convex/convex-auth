@@ -65,6 +65,37 @@ test("sign up with password", async () => {
   });
 });
 
+test("sign in with a password hashed by Lucia", async () => {
+  setupEnv();
+  const t = convexTest(schema);
+  const email = "sarah@gmail.com";
+  const password = "correct horse battery staple";
+
+  await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", { email });
+    await ctx.db.insert("authAccounts", {
+      userId,
+      provider: "password",
+      providerAccountId: email,
+      secret:
+        "0273c1615c3af975fe8030b4f37fe94e:ede920f31d916ce43666e456ab03bd3f60257cd6d45627ee7c535007ec417ee7d160083fdc68a792f7fb45c0884a1fb06611d99ed841ee2770da19a845672a4f",
+    });
+  });
+
+  const { tokens } = await t.action(api.auth.signIn, {
+    provider: "password",
+    params: { email, password, flow: "signIn" },
+  });
+  expect(tokens).not.toBeNull();
+
+  await expect(
+    t.action(api.auth.signIn, {
+      provider: "password",
+      params: { email, password: "wrong", flow: "signIn" },
+    }),
+  ).rejects.toThrow("InvalidSecret");
+});
+
 test("sign up with password and verify email", async () => {
   setupEnv();
   const t = convexTest(schema);

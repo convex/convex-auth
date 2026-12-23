@@ -43,7 +43,7 @@ import {
   WithoutSystemFields,
 } from "convex/server";
 import { Value } from "convex/values";
-import { Scrypt } from "lucia";
+import { hashPassword, verifyPassword } from "../server/scrypt.js";
 
 /**
  * The available options to a {@link Password} provider for Convex Auth.
@@ -106,7 +106,7 @@ export interface PasswordConfig<DataModel extends GenericDataModel> {
 /**
  * Email and password authentication provider.
  *
- * Passwords are by default hashed using Scrypt from Lucia.
+ * Passwords are by default hashed using Scrypt.
  * You can customize the hashing via the `crypto` option.
  *
  * Email verification is not required unless you pass
@@ -244,12 +244,8 @@ export function Password<DataModel extends GenericDataModel>(
       return { userId: user._id };
     },
     crypto: {
-      async hashSecret(password: string) {
-        return await new Scrypt().hash(password);
-      },
-      async verifySecret(password: string, hash: string) {
-        return await new Scrypt().verify(hash, password);
-      },
+      hashSecret: hashPassword,
+      verifySecret: verifyPassword,
     },
     extraProviders: [config.reset, config.verify],
     ...config,

@@ -31,6 +31,7 @@
   "scripts": {
     "build:bin": "esbuild src/cli/index.ts --bundle --platform=node --format=cjs --outfile=dist/bin.cjs",
     "build:server": "tsc --project tsconfig.server.json",
+    "build:wasm": "rust/scrypt/build.sh",
     "build:react": "tsc --project tsconfig.react.json && shx mkdir -p dist && shx rm -rf dist/react && shx mv distreact/react dist/react && shx rm -r distreact",
     "build:nextjs": "tsc --project tsconfig.nextjs.json && shx mkdir -p dist && shx rm -rf dist/nextjs && shx mv distnextjs/nextjs dist/nextjs && shx rm -r distnextjs",
     "build": "shx rm -rf dist && npm run build:bin && npm run build:server && npm run build:react && npm run build:nextjs",
@@ -75,7 +76,6 @@
     "is-network-error": "^1.1.0",
     "jose": "^5.2.2",
     "jwt-decode": "^4.0.0",
-    "lucia": "^3.2.0",
     "oauth4webapi": "^3.1.2",
     "path-to-regexp": "^6.3.0",
     "server-only": "^0.0.1"
