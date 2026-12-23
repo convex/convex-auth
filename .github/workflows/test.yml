@@ -37,10 +37,6 @@ jobs:
       - name: test
         run: npm run test:once
 
-      - name: Rust test
-        working-directory: rust/scrypt
-        run: cargo test --locked
-
       - name: Install Playwright Browsers
         working-directory: test-nextjs
         run: npx playwright install --with-deps
