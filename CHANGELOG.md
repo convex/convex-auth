@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.101
+
+- fix: the `Password` provider now hashes passwords with WebAssembly, using
+  `hash-wasm` instead of `lucia`. This avoids functions timing out during
+  sign-up and sign-in (#1022). Existing passwords keep working, with no
+  migration needed. (#1029)
+
 ## 0.0.100
 
 - Security fix for
