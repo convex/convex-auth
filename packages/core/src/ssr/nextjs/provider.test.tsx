@@ -6,7 +6,7 @@ import type { AuthClient } from "../../browser/sessionManager.ts";
 import { InMemoryStorage, JWT_STORAGE_KEY } from "../../browser/storage.ts";
 import { useAuthClient } from "../../react/client.tsx";
 import { useAuthToken } from "../../react/index.tsx";
-import { ConvexAuthNextjsProvider } from "./client.tsx";
+import { ConvexAuthNextjsProvider } from "./provider.tsx";
 
 const NAMESPACE = "https://happy-animal-123.convex.cloud";
 // Matches NamespacedStorage's `replace(/[^a-zA-Z0-9]/g, "")`.
