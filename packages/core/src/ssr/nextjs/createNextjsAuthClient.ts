@@ -11,14 +11,13 @@ export type CreateNextjsAuthClientOptions = {
   /** The app's `ConvexReactClient`. */
   convex: ConvexReactClient;
   /**
-   * A reference to the app's `isAuthenticated` query. Most apps pass
-   * `api.auth`.
+   * An object with a reference to the app's `isAuthenticated` query. Most apps
+   * pass `api.auth`.
    */
   api: Pick<ConvexAuthApi, "isAuthenticated">;
   /**
    * The storage for the access token. Defaults to `localStorage`, or to
-   * memory where there is no `localStorage`. The refresh token stays in the
-   * httpOnly cookie.
+   * memory where there is no `localStorage`.
    */
   storage?: TokenStorage;
   /**
@@ -27,10 +26,7 @@ export type CreateNextjsAuthClientOptions = {
    * the deployment URL.
    */
   storageNamespace?: string;
-  /**
-   * The route of the auth proxy, which runs the sign-in functions of the
-   * sign-in methods. Defaults to `/auth/signin`.
-   */
+  /** The route that runs sign-in functions. Defaults to `/auth/signin`. */
   signInRoute?: string;
   /** The route that refreshes the session. Defaults to `/auth/refresh`. */
   refreshRoute?: string;
@@ -39,14 +35,13 @@ export type CreateNextjsAuthClientOptions = {
 };
 
 /**
- * Returns an auth client for the `auth` prop of `ConvexAuthProvider` in a
- * Next.js app.
+ * Returns an auth client for a Next.js app. Pass the auth client as the `auth`
+ * prop of `ConvexAuthProvider`.
  *
- * The client refreshes the session and signs out through the app's auth
- * routes, which keep the refresh token in an httpOnly cookie.
+ * The client uses the app's auth routes to sign in, refresh the session, and
+ * sign out. Those routes keep the refresh token in an httpOnly cookie.
  *
- * Create the auth client once, outside your components, in the file of the
- * Client Component that renders `ConvexAuthProvider`:
+ * Create the auth client once, outside your components:
  *
  * ```tsx
  * "use client";
@@ -75,10 +70,8 @@ export type CreateNextjsAuthClientOptions = {
  * ```
  *
  * In a Server Component, read the access token with
- * `convexAuthNextjsAccessToken` and pass it as the `initialToken` prop, so
- * the app's first queries run signed in.
- *
- * The client starts when `ConvexAuthProvider` mounts in the browser.
+ * `convexAuthNextjsAccessToken`. Pass the token as the `initialToken` prop so
+ * that the app's first queries run signed in.
  */
 export function createNextjsAuthClient(
   options: CreateNextjsAuthClientOptions,

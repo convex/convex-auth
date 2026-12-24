@@ -62,7 +62,7 @@ describe("ConvexAuthNextjsProvider", () => {
     expect(storage.getItem(JWT_KEY)).toBe("access-ssr");
   });
 
-  test("the initialToken prop gives the Convex client the token before the children render", async () => {
+  test("the provider sets the Convex client's auth from the initialToken prop before the children render", async () => {
     const client = makeConvexClient();
     const setAuthCalls: number[] = [];
     function Probe() {

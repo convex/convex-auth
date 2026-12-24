@@ -73,8 +73,9 @@ interface AuthClientConfigBase {
   storageNamespace: string;
   /**
    * An access token to store when the client starts, typically provided by an
-   * SSR host. It replaces a persisted access token. See also
-   * {@link AuthClient.setInitialAccessToken}.
+   * SSR host. It replaces a persisted access token. If the app gets the token
+   * after it creates the client, call {@link AuthClient.setInitialAccessToken}
+   * instead.
    */
   initialAccessToken?: string | null;
   /**
@@ -442,10 +443,10 @@ export class AuthClient {
    * session has loaded. Until then, the client reports `isLoading`.
    *
    * Starting attaches the cross-tab storage listener. The first start also
-   * runs the `onInit` callbacks of the ambient sign-ins, stores the
-   * `initialAccessToken` option, and loads the session from storage. Later
-   * starts return the first load's promise. A start after {@link dispose}
-   * also reads storage again in the background.
+   * runs the `onInit` callbacks of the ambient sign-ins, stores the initial
+   * access token, and loads the session from storage. Later starts return the
+   * first load's promise. A start after {@link dispose} also reads storage
+   * again in the background.
    *
    * The first {@link subscribe} call starts the client too, so most apps
    * never call `init`.
@@ -458,34 +459,31 @@ export class AuthClient {
   }
 
   /**
-   * Hands the client an access token that a server read from the session
-   * cookie, so the app's first queries run signed in. Call it in the browser
-   * before the client starts, for example during the first render or in a
-   * router's hydrate step.
+   * Gives the client an access token that a server read from the session
+   * cookie, so that the app's first queries run signed in. Call this method in
+   * the browser before the client starts.
    *
-   * The client stores the token when it starts, the same as the
-   * `initialAccessToken` option. The call also sets the auth of the app's
-   * Convex client right away, because queries can subscribe before the client
-   * starts.
-   *
-   * The call does nothing after the client has started, or on a server, where
-   * one auth client can serve many users. It also does nothing when the token
-   * is `null` or `undefined`.
-   *
-   * Throws for a client in SPA mode, where the server can't read the session.
+   * This method does nothing if the client has already started, if the client
+   * runs on a server, or if the token is `null` or `undefined`. The method
+   * throws if the client is in SPA mode.
    */
   setInitialAccessToken(token: string | null | undefined): void {
     if (this.#mode === "spa") {
       throw new Error(
-        "[convex-auth] Only an SSR auth client takes an initial access " +
-          "token. A SPA client keeps its session in its own storage.",
+        "[convex-auth] This auth client can't take an initial access token " +
+          "because the client is in SPA mode.",
       );
     }
-    if (token == null || typeof window === "undefined") return;
+    if (token == null) return;
+    // On a server, one auth client can serve many users, so it must not keep a
+    // user's token.
+    if (typeof window === "undefined") return;
     if (this.#firstLoad !== null || token === this.#accessToken) return;
     this.#initialAccessToken = token;
     this.#tokenVersion++;
     this.#accessToken = token;
+    // Set the Convex client's auth now because queries can subscribe before
+    // this client starts.
     this.convex?.setAuth(this.fetchAccessToken);
   }
 
@@ -540,8 +538,8 @@ export class AuthClient {
         );
       }
     }
-    // Read the token version before the write below, so that a session set
-    // during the write is kept.
+    // Read the token version before the write below because the app can set a
+    // newer session during the write.
     const versionBeforeRead = this.#tokenVersion;
     // An initially provided token is considered to be the freshest value, so
     // persist it before the load below reads it back (and so other tabs see

@@ -127,9 +127,8 @@ export function ConvexAuthNextjsProvider({
     [client, convexUrl],
   );
   useDisposeOnUnmount(authClient);
-  // This call runs during render instead of in an effect, because queries can
-  // subscribe before effects run. The auth client ignores the token if it runs
-  // on a server or has already started.
+  // Set the token during render because the children subscribe to queries before
+  // this component's effects run.
   authClient.setInitialAccessToken(initialToken);
 
   return (

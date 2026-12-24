@@ -410,7 +410,7 @@ describe("ConvexAuthProvider with an auth client", () => {
     expect(fromHook.at(-1)).toBe(second);
   });
 
-  test("the initialToken prop gives the Convex client the token before the children render", async () => {
+  test("the provider sets the Convex client's auth from the initialToken prop before the children render", async () => {
     const { client, authTokens } = makeRecordingConvexClient();
     const storage = new InMemoryStorage();
     const auth = createNextjsAuthClient({ convex: client, api: API, storage });
@@ -434,7 +434,7 @@ describe("ConvexAuthProvider with an auth client", () => {
     expect(storage.getItem(JWT_KEY)).toBe(jwt("session-1"));
   });
 
-  test("throws if the initialToken prop is passed with an auth client from createAuthClient", () => {
+  test("throws if the app passes the initialToken prop with an auth client from the createAuthClient function", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() =>
       render(
@@ -442,7 +442,7 @@ describe("ConvexAuthProvider with an auth client", () => {
           <div />
         </ConvexAuthProvider>,
       ),
-    ).toThrow(/Only an SSR auth client takes an initial access token/);
+    ).toThrow(/This auth client can't take an initial access token/);
   });
 
   test("passing neither the auth nor the client prop throws", () => {
