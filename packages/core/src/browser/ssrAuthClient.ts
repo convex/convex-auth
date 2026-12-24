@@ -21,7 +21,10 @@ export type SsrAuthClientOptions = {
   convex: ConvexReactClient;
   /** A reference to the app's `isAuthenticated` query. */
   isAuthenticatedQuery: IsAuthenticatedFn;
-  /** The storage for the access token. Defaults to `localStorage`. */
+  /**
+   * The storage for the access token. Defaults to `localStorage`, or to
+   * memory where there is no `localStorage`.
+   */
   storage?: TokenStorage;
   /** The namespace for storage keys. Defaults to the deployment URL. */
   storageNamespace?: string;
@@ -40,14 +43,15 @@ export type SsrAuthClientOptions = {
 };
 
 /**
- * POST to the refresh or sign-out route and read back the access-only bundle.
+ * Returns the access-only bundle from a POST to a given refresh or sign-out
+ * route.
  *
- * These two have their own handlers rather than going through the auth proxy,
- * because the refresh token they need is in the cookie rather than in any
- * argument the client could pass. Both reply with an
- * {@link AuthSessionResponse} on failure as on success (a dead session is a 401
- * carrying `tokens: null`), so the body is parsed regardless of status. Anything
- * without a JSON body degrades to `tokens: null`.
+ * The refresh and sign-out routes have their own handlers instead of going
+ * through the auth proxy, because the refresh token they need is in the
+ * cookie, not in an argument from the client. Both routes reply with an
+ * {@link AuthSessionResponse} on failure too, so this function reads the body
+ * for any status. For example, a dead session gets a 401 with `tokens: null`.
+ * A response without a JSON body gives `tokens: null`.
  */
 async function postAuth(route: string): Promise<AuthSessionResponse> {
   const res = await fetch(route, {
@@ -71,26 +75,26 @@ export function buildSsrAuthClient(
     signOutRoute = "/auth/signout",
   } = options;
   // Sign-in goes to the auth proxy so the minted refresh token can be
-  // moved into an httpOnly cookie server-side. The proxy speaks the
-  // `ConvexHttpClient` wire format, so this is a real Convex client pointed at
-  // the SSR host: no bespoke request shape, and args and errors keep their
-  // encoding. The address is relative, hence skipping the URL check, and
-  // same-origin fetch sends the auth cookies automatically. The trailing
-  // `?path=` puts the endpoint the client appends into the query string, so
-  // `signInRoute` can be a static route rather than a catch-all.
+  // moved into an httpOnly cookie server-side. The proxy accepts the
+  // `ConvexHttpClient` wire format, so a `ConvexHttpClient` aimed at the SSR
+  // host can call it. Args and errors keep their Convex encoding. This client
+  // skips the deployment URL check because the address is relative.
+  // Same-origin fetch sends the auth cookies. The trailing `?path=` puts the endpoint that the client
+  // appends into the query string, so `signInRoute` can be a static route
+  // instead of a catch-all.
   const proxy = new ConvexHttpClient(`${signInRoute}?path=`, {
     skipConvexDeploymentUrlCheck: true,
     logger: convex.logger,
   });
-  // Attach the current access token per call: a sign-in typically runs
-  // unauthenticated, but a function may want the existing identity (e.g. to
-  // link an account to the signed-in user). `authClient` is assigned below,
-  // after `signInApi`, because the two reference each other: the api reads
-  // the client's token, and the client hands the api to its ambient setups.
-  // Those setups run inside the constructor, so the read must stay lazy.
+  // Each call carries the current access token, if there is one, because a
+  // sign-in function may use the signed-in user, for example to link an
+  // account. `authClient` is assigned after `signInApi` because each one
+  // references the other. `signInApi` reads the client's token, and the
+  // client passes `signInApi` to its ambient setups. Those setups run inside
+  // the constructor, so `withAuth` reads `authClient` only at call time.
   // TODO(erquhart) Untangle `authClient` and `signInApi` with OAuth
   // simplification.
-  // eslint-disable-next-line prefer-const -- read by `withAuth` before it is assigned
+  // eslint-disable-next-line prefer-const -- `withAuth` references it before it is assigned
   let authClient: AuthClient;
   const withAuth = () => {
     const token = authClient.getAccessToken();
@@ -108,7 +112,7 @@ export function buildSsrAuthClient(
     isAuthenticatedQuery: options.isAuthenticatedQuery,
     signInApi,
     authApi: {
-      // The refresh token is read from the httpOnly cookie when it reaches the SSR host.
+      // The SSR host reads the refresh token from the httpOnly cookie.
       refreshSession: async () => (await postAuth(refreshRoute)).tokens,
       signOut: async () => {
         await postAuth(signOutRoute);
@@ -116,14 +120,15 @@ export function buildSsrAuthClient(
     },
     storage: options.storage ?? defaultStorage(),
     storageNamespace: options.storageNamespace ?? convex.url,
-    // The SSR host may have refreshed the session, so this is the freshest
-    // access token.
+    // The initial access token is the freshest one, because the SSR host may
+    // have refreshed the session.
     initialAccessToken: options.initialAccessToken,
     ambientSignIns: {
       signIns: options.ambientSignIns,
       signInApi,
-      // Calls that don't return a sign-in envelope, like starting an OAuth
-      // flow, go to the deployment because the proxy refuses them.
+      // Mutations that don't return a sign-in envelope, like the one that
+      // starts an OAuth flow, go to the deployment because the proxy refuses
+      // them.
       convex: { mutation: (fn, args) => convex.mutation(fn, args) },
       replaceUrl: options.replaceUrl,
     },

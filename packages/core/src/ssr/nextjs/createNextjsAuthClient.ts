@@ -43,10 +43,11 @@ export function buildNextjsAuthClient(
  * Replaces the page URL in a way that Next's router keeps.
  *
  * Next's router keeps its own copy of the URL and writes it back on its next
- * update. Next patches replaceState to update the router, but the patch skips
- * calls that carry Next's history state. On first mount, Next also installs
- * the patch after this code runs. So we strip the URL now, then call
- * replaceState again with null state on the next tick.
+ * update. Next patches `replaceState` to update the router, but the patch
+ * skips calls that carry Next's history state. On first mount, Next also
+ * installs the patch after this code runs. So this function replaces the URL
+ * right away, then calls `replaceState` again with null state on the next
+ * tick.
  */
 function replaceNextjsUrl(url: string): void {
   window.history.replaceState(window.history.state, "", url);
