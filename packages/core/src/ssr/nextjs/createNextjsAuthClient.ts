@@ -1,9 +1,3 @@
-/**
- * The factory for an auth client on Next.js, where an httpOnly cookie holds
- * the refresh token.
- *
- * @module
- */
 import type { ConvexReactClient } from "convex/react";
 import type { AmbientSignInClient } from "../../browser/ambientSignInClient.ts";
 import type { ConvexAuthClient } from "../../browser/createAuthClient.ts";
@@ -40,17 +34,16 @@ export function buildNextjsAuthClient(
 }
 
 /**
- * Replaces the page URL in a way that Next's router keeps.
- *
- * Next's router keeps its own copy of the URL and writes it back on its next
- * update. Next patches `replaceState` to update the router, but the patch
- * skips calls that carry Next's history state. On first mount, Next also
- * installs the patch after this code runs. So this function replaces the URL
- * right away, then calls `replaceState` again with null state on the next
- * tick.
+ * Replaces the page URL in the browser and in Next's router. If only the
+ * browser's URL changes, the router writes the old URL back on its next
+ * update.
  */
 function replaceNextjsUrl(url: string): void {
   window.history.replaceState(window.history.state, "", url);
+  // Next patches `replaceState` to update its router. The patch skips calls
+  // that pass Next's own history state, so this call passes null. On the first
+  // mount, Next installs the patch after this function runs, so this call
+  // waits for the next tick.
   setTimeout(() => {
     window.history.replaceState(null, "", window.location.href);
   });

@@ -17,7 +17,6 @@ const API = {
   isAuthenticated: makeFunctionReference<"query">("auth:isAuthenticated"),
 };
 
-/** Returns a `ConvexReactClient` and a stub for its `mutation` method. */
 function stubConvex() {
   const convex = new ConvexReactClient(URL);
   const mutation = vi
@@ -26,10 +25,6 @@ function stubConvex() {
   return { convex, mutation };
 }
 
-/**
- * Replaces the global `fetch` with a mock that answers every request with
- * the given JSON body, and returns the mock.
- */
 function stubFetch(body: unknown) {
   const fetchMock = vi.fn(
     async (_url: string, _init: RequestInit) =>
@@ -42,10 +37,6 @@ function stubFetch(body: unknown) {
   return fetchMock;
 }
 
-/**
- * Returns an ambient sign-in whose setup saves its context to the given
- * array.
- */
 function captureContext(contexts: AmbientSignInContext[]): AmbientSignInClient {
   return {
     id: "probe",
@@ -113,7 +104,7 @@ describe("buildNextjsAuthClient", () => {
     expect(storage.getItem(`${JWT_STORAGE_KEY}_${SUFFIX}`)).toBeNull();
   });
 
-  test("the signInApi property calls sign-in functions through the auth proxy with the access token", async () => {
+  test("a sign-in call posts to the route in the signInRoute option and sends the access token", async () => {
     const fetchMock = stubFetch({
       status: "success",
       value: "proxy-result",
@@ -140,7 +131,7 @@ describe("buildNextjsAuthClient", () => {
     );
   });
 
-  test("ambient sign-ins call mutations other than sign-in functions through the Convex client", async () => {
+  test("ambient sign-ins use the Convex client to call mutations that aren't sign-in functions", async () => {
     const { convex, mutation } = stubConvex();
     const contexts: AmbientSignInContext[] = [];
     buildNextjsAuthClient(
@@ -154,7 +145,7 @@ describe("buildNextjsAuthClient", () => {
     expect(mutation).toHaveBeenCalledExactlyOnceWith(start, {});
   });
 
-  test("ambient sign-ins replace the URL so that Next's router keeps it", () => {
+  test("the replaceUrl function replaces the URL in the browser and in Next's router", () => {
     vi.useFakeTimers();
     const replaceState = vi.fn();
     vi.stubGlobal("window", {
