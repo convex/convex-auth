@@ -27,46 +27,20 @@
  */
 "use client";
 
-import { ConvexHttpClient } from "convex/browser";
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { ReactNode, useMemo } from "react";
 import type { AmbientSignInClient } from "../../browser/ambientSignInClient.ts";
-import { AuthClient } from "../../browser/sessionManager.ts";
-import { TokenStorage, defaultStorage } from "../../browser/storage.ts";
-import type {
-  AuthSessionResponse,
-  IsAuthenticatedFn,
-} from "../../lib/types.ts";
+import type { TokenStorage } from "../../browser/storage.ts";
+import type { IsAuthenticatedFn } from "../../lib/types.ts";
 import { oauth } from "../../methods/oauth/client.ts";
 import {
   AuthProvider,
   SessionWatcher,
   useAuth,
   useDisposeOnUnmount,
-  type AuthSignInApi,
 } from "../../react/client.tsx";
-
-/**
- * POST to the refresh or sign-out route and read back the access-only bundle.
- *
- * These two have their own handlers rather than going through the auth proxy,
- * because the refresh token they need is in the cookie rather than in any
- * argument the client could pass. Both reply with an
- * {@link AuthSessionResponse} on failure as on success (a dead session is a 401
- * carrying `tokens: null`), so the body is parsed regardless of status. Anything
- * without a JSON body degrades to `tokens: null`.
- */
-async function postAuth(route: string): Promise<AuthSessionResponse> {
-  const res = await fetch(route, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: "{}",
-  });
-  return (await res
-    .json()
-    .catch(() => ({ tokens: null }))) as AuthSessionResponse;
-}
+import { buildNextjsAuthClient } from "./createNextjsAuthClient.ts";
 
 /**
  * Wrap your app in this (in a Client Component, typically rendered by the
@@ -81,9 +55,9 @@ export function ConvexAuthNextjsProvider({
   client,
   convexUrl,
   initialToken = null,
-  refreshRoute = "/auth/refresh",
-  signOutRoute = "/auth/signout",
-  signInRoute = "/auth/signin",
+  refreshRoute,
+  signOutRoute,
+  signInRoute,
   storage,
   ambientSignIns,
   isAuthenticatedFunctionName,
@@ -128,92 +102,37 @@ export function ConvexAuthNextjsProvider({
   isAuthenticatedFunctionName: string;
   children: ReactNode;
 }) {
-  const { authClient, convex } = useMemo(() => {
-    const convex =
-      client ??
-      new ConvexReactClient(convexUrl ?? process.env.NEXT_PUBLIC_CONVEX_URL!);
-    // Sign-in goes to the auth proxy so the minted refresh token can be
-    // moved into an httpOnly cookie server-side. The proxy speaks the
-    // `ConvexHttpClient` wire format, so this is a real Convex client pointed at
-    // the SSR host: no bespoke request shape, and args and errors keep their
-    // encoding. The address is relative, hence skipping the URL check, and
-    // same-origin fetch sends the auth cookies automatically. The trailing
-    // `?path=` puts the endpoint the client appends into the query string, so
-    // `signInRoute` can be a static route rather than a catch-all.
-    const proxy = new ConvexHttpClient(`${signInRoute}?path=`, {
-      skipConvexDeploymentUrlCheck: true,
-      logger: convex.logger,
-    });
-    // Attach the current access token per call: a sign-in typically runs
-    // unauthenticated, but a function may want the existing identity (e.g. to
-    // link an account to the signed-in user). `authClient` is assigned below,
-    // after `signInApi`, because the two reference each other: the api reads
-    // the client's token, and the client hands the api to its ambient setups.
-    // Those setups run inside the constructor, so the read must stay lazy.
-    // TODO(erquhart) Untangle `authClient` and `signInApi` with OAuth
-    // simplification.
-    // eslint-disable-next-line prefer-const -- read by `withAuth` before it is assigned
-    let authClient: AuthClient;
-    const withAuth = () => {
-      const token = authClient.getAccessToken();
-      if (token !== null) proxy.setAuth(token);
-      else proxy.clearAuth();
-      return proxy;
-    };
-    const signInApi: AuthSignInApi = {
-      mutation: (fn, args) => withAuth().mutation(fn, args),
-      action: (fn, args) => withAuth().action(fn, args),
-    };
-    authClient = new AuthClient({
-      mode: "ssr",
-      authApi: {
-        // The refresh token is read from the httpOnly cookie when it reaches the SSR host.
-        refreshSession: async () => (await postAuth(refreshRoute)).tokens,
-        signOut: async () => {
-          await postAuth(signOutRoute);
-        },
-      },
-      storage: storage ?? defaultStorage(),
-      storageNamespace: convex.url,
-      // The SSR host may have refreshed the session, so this is the freshest
-      // access token.
-      initialAccessToken: initialToken,
-      ambientSignIns: {
-        signIns: ambientSignIns ?? [oauth()],
-        signInApi,
-        // Calls that don't return a sign-in envelope, like starting an OAuth
-        // flow, go to the deployment because the proxy refuses them.
-        convex: { mutation: (fn, args) => convex.mutation(fn, args) },
-        // Next's router keeps its own copy of the URL and writes it back on
-        // its next update. Next patches replaceState to update the router,
-        // but the patch skips calls that carry Next's history state. On first
-        // mount, Next also installs the patch after this code runs. So we
-        // strip the URL now, then call replaceState again with null state on
-        // the next tick.
-        replaceUrl: (url) => {
-          window.history.replaceState(window.history.state, "", url);
-          setTimeout(() => {
-            window.history.replaceState(null, "", window.location.href);
-          });
-        },
-      },
-    });
-
-    return { authClient, convex };
-    // `client`/`convexUrl` identity is what matters; other props are read once.
-  }, [client, convexUrl]);
-  useDisposeOnUnmount(authClient);
-
-  const isAuthenticated = useMemo(
+  const authClient = useMemo(
     () =>
-      makeFunctionReference(isAuthenticatedFunctionName) as IsAuthenticatedFn,
-    [isAuthenticatedFunctionName],
+      buildNextjsAuthClient(
+        {
+          convex:
+            client ??
+            new ConvexReactClient(
+              convexUrl ?? process.env.NEXT_PUBLIC_CONVEX_URL!,
+            ),
+          api: {
+            isAuthenticated: makeFunctionReference(
+              isAuthenticatedFunctionName,
+            ) as IsAuthenticatedFn,
+          },
+          storage,
+          signInRoute,
+          refreshRoute,
+          signOutRoute,
+          initialAccessToken: initialToken,
+        },
+        ambientSignIns ?? [oauth()],
+      ),
+    // `client`/`convexUrl` identity is what matters; other props are read once.
+    [client, convexUrl],
   );
+  useDisposeOnUnmount(authClient);
 
   return (
     <AuthProvider authClient={authClient}>
-      <ConvexProviderWithAuth client={convex} useAuth={useAuth}>
-        <SessionWatcher isAuthenticated={isAuthenticated} />
+      <ConvexProviderWithAuth client={authClient.convex} useAuth={useAuth}>
+        <SessionWatcher isAuthenticated={authClient.isAuthenticatedQuery} />
         {children}
       </ConvexProviderWithAuth>
     </AuthProvider>
