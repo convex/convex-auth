@@ -52,7 +52,14 @@ export async function setAuthCookiesInMiddleware(
 
 export function isCorsRequest(request: NextRequest) {
   const origin = request.headers.get("Origin");
-  const originURL = origin ? new URL(origin) : null;
+  let originURL: URL | null = null;
+  if (origin) {
+    try {
+      originURL = new URL(origin);
+    } catch {
+      return true;
+    }
+  }
   return (
     originURL !== null &&
     (originURL.host !== request.headers.get("Host") ||
