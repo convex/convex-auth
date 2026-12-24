@@ -6,7 +6,11 @@ import type {
   AmbientSignInContext,
 } from "../../browser/ambientSignInClient.ts";
 import { InMemoryStorage, JWT_STORAGE_KEY } from "../../browser/storage.ts";
-import { buildNextjsAuthClient } from "./createNextjsAuthClient.ts";
+import { OAUTH_ACTIONS_KEY } from "../../methods/oauth/client.ts";
+import {
+  buildNextjsAuthClient,
+  createNextjsAuthClient,
+} from "./createNextjsAuthClient.ts";
 
 const URL = "https://happy-animal-123.convex.cloud";
 // The suffix that NamespacedStorage adds to storage keys for URL.
@@ -220,5 +224,19 @@ describe("buildNextjsAuthClient", () => {
 
     expect(auth.convex).toBe(convex);
     expect(auth.isAuthenticatedQuery).toBe(API.isAuthenticated);
+  });
+});
+
+describe("createNextjsAuthClient", () => {
+  test("registers the oauth ambient sign-in", () => {
+    const auth = createNextjsAuthClient({
+      convex: stubConvex().convex,
+      api: API,
+      storage: new InMemoryStorage(),
+    });
+
+    expect(
+      auth.ambientSignInValues("oauth").get(OAUTH_ACTIONS_KEY),
+    ).toBeDefined();
   });
 });
