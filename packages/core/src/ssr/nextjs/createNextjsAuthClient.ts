@@ -51,8 +51,8 @@ export type CreateNextjsAuthClientOptions = {
  * The client refreshes the session and signs out through the app's auth
  * routes, which keep the refresh token in an httpOnly cookie.
  *
- * Create the auth client once, outside your components, in the Client
- * Component that renders `ConvexAuthProvider`:
+ * Create the auth client once, outside your components, in the file of the
+ * Client Component that renders `ConvexAuthProvider`:
  *
  * ```tsx
  * "use client";
@@ -80,8 +80,9 @@ export type CreateNextjsAuthClientOptions = {
  * }
  * ```
  *
- * Read `initialToken` in a Server Component with
- * `convexAuthNextjsAccessToken`, so the app's first queries run signed in.
+ * In a Server Component, read the access token with
+ * `convexAuthNextjsAccessToken` and pass it as the `initialToken` prop, so
+ * the app's first queries run signed in.
  *
  * The client starts when `ConvexAuthProvider` mounts in the browser.
  */

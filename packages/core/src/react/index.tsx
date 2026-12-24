@@ -58,10 +58,11 @@ type AuthClientProps = {
    */
   auth: ConvexAuthClient;
   /**
-   * The access token that a Server Component read from the session cookie,
-   * for an auth client that `createNextjsAuthClient` returns. On the first
-   * render in the browser, the provider hands it to the auth client, so the
-   * first queries run signed in. Later values are ignored.
+   * The access token that a Server Component read from the session cookie.
+   * Pass it only with an auth client that `createNextjsAuthClient` returns.
+   * On the first render in the browser, the provider hands the token to the
+   * auth client, so the first queries run signed in. The provider ignores
+   * later values.
    */
   initialToken?: string | null;
   client?: never;
@@ -194,9 +195,9 @@ export function ConvexAuthProvider(props: ConvexAuthProviderProps) {
   }, [props.auth, props.client]);
   useDisposeOnUnmount(props.auth === undefined ? authClient : null);
   if (props.initialToken !== undefined) {
-    // Runs during render rather than in an effect, because queries can
-    // subscribe before effects run. The auth client ignores it on a server
-    // and after it starts.
+    // This call runs during render instead of in an effect, because queries
+    // can subscribe before effects run. The auth client ignores the token if
+    // it runs on a server or has already started.
     authClient.setInitialAccessToken(props.initialToken);
   }
 

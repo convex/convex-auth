@@ -434,7 +434,7 @@ describe("ConvexAuthProvider with an auth client", () => {
     expect(storage.getItem(JWT_KEY)).toBe(jwt("session-1"));
   });
 
-  test("the initialToken prop throws for an auth client from createAuthClient", () => {
+  test("throws if the initialToken prop is passed with an auth client from createAuthClient", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() =>
       render(

@@ -4,9 +4,10 @@
  *
  * 1. Create the auth client outside your components with
  *    {@link createNextjsAuthClient}.
- * 2. Pass it as the `auth` prop of `ConvexAuthProvider` from
- *    `@convex-dev/auth/react`, with the `initialToken` that a Server
- *    Component reads with `convexAuthNextjsAccessToken`.
+ * 2. Pass the auth client as the `auth` prop of `ConvexAuthProvider` from
+ *    `@convex-dev/auth/react`.
+ * 3. Pass the access token that a Server Component reads with
+ *    `convexAuthNextjsAccessToken` as the `initialToken` prop.
  *
  * @module
  */

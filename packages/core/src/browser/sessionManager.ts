@@ -464,8 +464,8 @@ export class AuthClient {
    * router's hydrate step.
    *
    * The client stores the token when it starts, the same as the
-   * `initialAccessToken` option. It also sets the auth of the app's Convex
-   * client right away, because queries can subscribe before the client
+   * `initialAccessToken` option. The call also sets the auth of the app's
+   * Convex client right away, because queries can subscribe before the client
    * starts.
    *
    * The call does nothing after the client has started, or on a server, where
@@ -540,8 +540,8 @@ export class AuthClient {
         );
       }
     }
-    // Read before the write below, so a change made during the write is kept
-    // too.
+    // Read the token version before the write below, so that a session set
+    // during the write is kept.
     const versionBeforeRead = this.#tokenVersion;
     // An initially provided token is considered to be the freshest value, so
     // persist it before the load below reads it back (and so other tabs see

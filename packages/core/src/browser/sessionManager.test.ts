@@ -902,7 +902,10 @@ describe("AuthClient.setInitialAccessToken", () => {
 
   const jwtKey = `${JWT_STORAGE_KEY}_${SUFFIX}`;
 
-  /** Returns an SSR client with a Convex client that records `setAuth`. */
+  /**
+   * Returns an SSR auth client, its storage, and a stub for the `setAuth`
+   * method of its Convex client.
+   */
   function makeClientWithConvex(storage = new InMemoryStorage()) {
     const setAuth = vi.fn();
     const client = new AuthClient({
@@ -918,7 +921,7 @@ describe("AuthClient.setInitialAccessToken", () => {
     return { client, storage, setAuth };
   }
 
-  test("sets the Convex auth right away and stores the token when the client starts", async () => {
+  test("sets the Convex client's auth right away and stores the token when the client starts", async () => {
     const storage = new InMemoryStorage();
     storage.setItem(jwtKey, "stale-access");
     const { client, setAuth } = makeClientWithConvex(storage);
@@ -938,7 +941,7 @@ describe("AuthClient.setInitialAccessToken", () => {
     expect(storage.getItem(jwtKey)).toBe("access-ssr");
   });
 
-  test("a second call with the same token sets the Convex auth once", () => {
+  test("a second call with the same token sets the Convex client's auth only once", () => {
     const { client, setAuth } = makeClientWithConvex();
 
     client.setInitialAccessToken("access-ssr");
@@ -990,14 +993,15 @@ describe("AuthClient.setInitialAccessToken", () => {
     );
   });
 
-  test("keeps a session set while the start stores the initial access token", async () => {
+  test("keeps a session that is set while the client stores the initial access token on start", async () => {
     const writeGate = Promise.withResolvers<void>();
     const storage = new InMemoryStorage();
     let gatedWrites = 0;
     const tokenStorage: TokenStorage = {
       getItem: (key) => storage.getItem(key),
       setItem: async (key, value) => {
-        // Holds only the first write, which stores the initial token.
+        // The first write stores the initial token. Only that write waits
+        // for the gate.
         if (gatedWrites++ === 0) await writeGate.promise;
         storage.setItem(key, value);
       },
