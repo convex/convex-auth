@@ -52,8 +52,19 @@ export type { ConvexAuthActionsContextType } from "./client.tsx";
  * @inline
  */
 type AuthClientProps = {
-  /** An auth client that {@link createAuthClient} returns. */
+  /**
+   * An auth client that {@link createAuthClient} or
+   * `createNextjsAuthClient` returns.
+   */
   auth: ConvexAuthClient;
+  /**
+   * The access token that a Server Component read from the session cookie.
+   * Pass it only with an auth client that `createNextjsAuthClient` returns.
+   * On the first render in the browser, the provider hands the token to the
+   * auth client, so the first queries run signed in. The provider ignores
+   * later values.
+   */
+  initialToken?: string | null;
   client?: never;
   api?: never;
   storage?: never;
@@ -70,6 +81,7 @@ type AuthClientProps = {
  */
 type ConvexClientProps = {
   auth?: never;
+  initialToken?: never;
   /** Your [`ConvexReactClient`](https://docs.convex.dev/api/classes/react.ConvexReactClient). */
   client: ConvexReactClient;
   /** The app's `refreshSession` and `signOut` mutation references, and its
@@ -182,6 +194,12 @@ export function ConvexAuthProvider(props: ConvexAuthProviderProps) {
     // change.
   }, [props.auth, props.client]);
   useDisposeOnUnmount(props.auth === undefined ? authClient : null);
+  if (props.initialToken !== undefined) {
+    // This call runs during render instead of in an effect, because queries
+    // can subscribe before effects run. The auth client ignores the token if
+    // it runs on a server or has already started.
+    authClient.setInitialAccessToken(props.initialToken);
+  }
 
   return (
     <AuthProvider authClient={authClient}>

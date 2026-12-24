@@ -1,3 +1,4 @@
+import type { ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type {
@@ -75,7 +76,7 @@ function makeClient(
 
 function makeSsrClient(
   authApi: Partial<SsrAuthApi> = {},
-  storage = new InMemoryStorage(),
+  storage: TokenStorage = new InMemoryStorage(),
   extra: { initialAccessToken?: string | null } = {},
 ) {
   const client = new AuthClient({
@@ -893,6 +894,133 @@ describe("AuthClient (SSR)", () => {
     expect(storage.getItem(`${REFRESH_TOKEN_STORAGE_KEY}_${SUFFIX}`)).toBe(
       null,
     );
+  });
+});
+
+describe("AuthClient.setInitialAccessToken", () => {
+  afterEach(restoreWindow);
+
+  const jwtKey = `${JWT_STORAGE_KEY}_${SUFFIX}`;
+
+  /**
+   * Returns an SSR auth client, its storage, and a stub for the `setAuth`
+   * method of its Convex client.
+   */
+  function makeClientWithConvex(storage = new InMemoryStorage()) {
+    const setAuth = vi.fn();
+    const client = new AuthClient({
+      mode: "ssr",
+      convex: { setAuth } as unknown as ConvexReactClient,
+      authApi: {
+        refreshSession: async () => null,
+        signOut: async () => {},
+      },
+      storage,
+      storageNamespace: NAMESPACE,
+    });
+    return { client, storage, setAuth };
+  }
+
+  test("sets the Convex client's auth right away and stores the token when the client starts", async () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(jwtKey, "stale-access");
+    const { client, setAuth } = makeClientWithConvex(storage);
+
+    client.setInitialAccessToken("access-ssr");
+
+    expect(setAuth).toHaveBeenCalledExactlyOnceWith(client.fetchAccessToken);
+    expect(await client.fetchAccessToken({ forceRefreshToken: false })).toBe(
+      "access-ssr",
+    );
+    await client.init();
+    expect(client.getSnapshot()).toEqual({
+      isLoading: false,
+      isAuthenticated: true,
+      token: "access-ssr",
+    });
+    expect(storage.getItem(jwtKey)).toBe("access-ssr");
+  });
+
+  test("a second call with the same token sets the Convex client's auth only once", () => {
+    const { client, setAuth } = makeClientWithConvex();
+
+    client.setInitialAccessToken("access-ssr");
+    client.setInitialAccessToken("access-ssr");
+
+    expect(setAuth).toHaveBeenCalledOnce();
+  });
+
+  test("does nothing after the client starts", async () => {
+    const { client, storage, setAuth } = makeClientWithConvex();
+    await client.init();
+
+    client.setInitialAccessToken("access-ssr");
+
+    expect(setAuth).not.toHaveBeenCalled();
+    expect(client.getAccessToken()).toBeNull();
+    expect(storage.getItem(jwtKey)).toBeNull();
+  });
+
+  test("does nothing on a server", () => {
+    delete (globalThis as { window?: unknown }).window;
+    const { client, setAuth } = makeClientWithConvex();
+
+    client.setInitialAccessToken("access-ssr");
+
+    expect(setAuth).not.toHaveBeenCalled();
+    expect(client.getAccessToken()).toBeNull();
+  });
+
+  test("does nothing for a null token", async () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(jwtKey, "access-1");
+    const { client, setAuth } = makeClientWithConvex(storage);
+
+    client.setInitialAccessToken(null);
+    await client.init();
+
+    expect(setAuth).not.toHaveBeenCalled();
+    expect(client.getAccessToken()).toBe("access-1");
+  });
+
+  test("throws for a SPA client", () => {
+    const { client } = makeClient();
+    expect(() => client.setInitialAccessToken("access-1")).toThrow(
+      /Only an SSR auth client takes an initial access token/,
+    );
+    expect(() => client.setInitialAccessToken(null)).toThrow(
+      /Only an SSR auth client takes an initial access token/,
+    );
+  });
+
+  test("keeps a session that is set while the client stores the initial access token on start", async () => {
+    const writeGate = Promise.withResolvers<void>();
+    const storage = new InMemoryStorage();
+    let gatedWrites = 0;
+    const tokenStorage: TokenStorage = {
+      getItem: (key) => storage.getItem(key),
+      setItem: async (key, value) => {
+        // The first write stores the initial token. Only that write waits
+        // for the gate.
+        if (gatedWrites++ === 0) await writeGate.promise;
+        storage.setItem(key, value);
+      },
+      removeItem: (key) => storage.removeItem(key),
+    };
+    const { client } = makeSsrClient({}, tokenStorage, {
+      initialAccessToken: "access-ssr",
+    });
+
+    const initialized = client.init();
+    await client.setSession(ssrAuthResult(1));
+    writeGate.resolve();
+    await initialized;
+
+    expect(client.getSnapshot()).toEqual({
+      isLoading: false,
+      isAuthenticated: true,
+      token: "access-1",
+    });
   });
 });
 

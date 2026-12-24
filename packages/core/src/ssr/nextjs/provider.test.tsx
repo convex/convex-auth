@@ -6,7 +6,7 @@ import type { AuthClient } from "../../browser/sessionManager.ts";
 import { InMemoryStorage, JWT_STORAGE_KEY } from "../../browser/storage.ts";
 import { useAuthClient } from "../../react/client.tsx";
 import { useAuthToken } from "../../react/index.tsx";
-import { ConvexAuthNextjsProvider } from "./client.tsx";
+import { ConvexAuthNextjsProvider } from "./provider.tsx";
 
 const NAMESPACE = "https://happy-animal-123.convex.cloud";
 // Matches NamespacedStorage's `replace(/[^a-zA-Z0-9]/g, "")`.
@@ -60,6 +60,31 @@ describe("ConvexAuthNextjsProvider", () => {
     await waitFor(() => expect(tokens.at(-1)).toBe("access-ssr"));
     expect(tokens).not.toContain("stale-access");
     expect(storage.getItem(JWT_KEY)).toBe("access-ssr");
+  });
+
+  test("the initialToken prop gives the Convex client the token before the children render", async () => {
+    const client = makeConvexClient();
+    const setAuthCalls: number[] = [];
+    function Probe() {
+      setAuthCalls.push(vi.mocked(client.setAuth).mock.calls.length);
+      return null;
+    }
+
+    render(
+      <ConvexAuthNextjsProvider
+        client={client}
+        initialToken="access-ssr"
+        storage={new InMemoryStorage()}
+        ambientSignIns={[]}
+        isAuthenticatedFunctionName="auth:isAuthenticated"
+      >
+        <Probe />
+      </ConvexAuthNextjsProvider>,
+    );
+
+    expect(setAuthCalls[0]).toBe(1);
+    const [fetchToken] = vi.mocked(client.setAuth).mock.calls[0]!;
+    expect(await fetchToken({ forceRefreshToken: false })).toBe("access-ssr");
   });
 
   test("unmounting the provider disposes its auth client", () => {

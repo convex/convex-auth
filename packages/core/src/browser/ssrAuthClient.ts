@@ -34,8 +34,6 @@ export type SsrAuthClientOptions = {
   refreshRoute?: string;
   /** The route that signs out. Defaults to `/auth/signout`. */
   signOutRoute?: string;
-  /** The access token to store when the client starts. */
-  initialAccessToken?: string | null;
   /** The ambient sign-ins to set up. */
   ambientSignIns: ReadonlyArray<AmbientSignInClient>;
   /** Replaces the page URL without navigating. */
@@ -120,9 +118,6 @@ export function buildSsrAuthClient(
     },
     storage: options.storage ?? defaultStorage(),
     storageNamespace: options.storageNamespace ?? convex.url,
-    // The initial access token is the freshest one, because the SSR host may
-    // have refreshed the session.
-    initialAccessToken: options.initialAccessToken,
     ambientSignIns: {
       signIns: options.ambientSignIns,
       signInApi,
