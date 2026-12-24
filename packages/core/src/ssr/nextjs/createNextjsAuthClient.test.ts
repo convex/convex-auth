@@ -13,14 +13,15 @@ import {
 } from "./createNextjsAuthClient.ts";
 
 const URL = "https://happy-animal-123.convex.cloud";
-// The suffix that NamespacedStorage adds to storage keys for URL.
+// The suffix that NamespacedStorage adds to storage keys if the namespace is
+// the URL constant.
 const SUFFIX = "httpshappyanimal123convexcloud";
 
 const API = {
   isAuthenticated: makeFunctionReference<"query">("auth:isAuthenticated"),
 };
 
-/** Returns a `ConvexReactClient` with a stub for its `mutation` method. */
+/** Returns a `ConvexReactClient` and a stub for its `mutation` method. */
 function stubConvex() {
   const convex = new ConvexReactClient(URL);
   const mutation = vi
@@ -65,7 +66,7 @@ describe("buildNextjsAuthClient", () => {
     vi.useRealTimers();
   });
 
-  test("a refresh posts to the refresh route and stores the access token", async () => {
+  test("a refresh posts to the route in the refreshRoute option and stores the access token", async () => {
     const fetchMock = stubFetch({
       tokens: { accessToken: "access-2", userId: "user-1" },
     });
@@ -91,7 +92,7 @@ describe("buildNextjsAuthClient", () => {
     expect(storage.getItem(`${JWT_STORAGE_KEY}_${SUFFIX}`)).toBe("access-2");
   });
 
-  test("sign-out posts to the sign-out route and clears the session", async () => {
+  test("sign-out posts to the route in the signOutRoute option and clears the session", async () => {
     const fetchMock = stubFetch({ tokens: null });
     const storage = new InMemoryStorage();
     storage.setItem(`${JWT_STORAGE_KEY}_${SUFFIX}`, "access-1");
