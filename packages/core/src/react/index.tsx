@@ -15,15 +15,11 @@
  */
 "use client";
 
-import { ConvexHttpClient } from "convex/browser";
-import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
+import { ConvexProviderWithAuth, type ConvexReactClient } from "convex/react";
 import { ReactNode, useContext, useMemo } from "react";
-import type {
-  AmbientSignInClient,
-  AuthSignInApi,
-} from "../browser/ambientSignInClient.ts";
-import { AuthClient } from "../browser/sessionManager.ts";
-import { TokenStorage, defaultStorage } from "../browser/storage.ts";
+import type { AmbientSignInClient } from "../browser/ambientSignInClient.ts";
+import { buildSpaAuthClient } from "../browser/createAuthClient.ts";
+import type { TokenStorage } from "../browser/storage.ts";
 import { oauth } from "../methods/oauth/client.ts";
 import type { ConvexAuthApi } from "../lib/types.ts";
 import {
@@ -122,39 +118,10 @@ export function ConvexAuthProvider({
   children: ReactNode;
 }) {
   const authClient = useMemo(() => {
-    // Refresh and sign-out go over a *separate* HTTP client, not the websocket
-    // `client`. A refresh happens while `client` is paused waiting for a token,
-    // so calling it through `client` would deadlock on the very handshake the
-    // refresh is meant to satisfy.
-    const httpClient = new ConvexHttpClient(client.url, {
-      logger: client.logger,
-    });
-    // Sign-in functions can go through the websocket client because it is not
-    // paused before the user signs in.
-    const signInApi: AuthSignInApi = {
-      mutation: (fn, args) => client.mutation(fn, args),
-      action: (fn, args) => client.action(fn, args),
-    };
-    const authClient = new AuthClient({
-      mode: "spa",
-      signInApi,
-      authApi: {
-        refreshSession: (refreshToken) =>
-          httpClient.mutation(api.refreshSession, { refreshToken }),
-        signOut: async (refreshToken) => {
-          await httpClient.mutation(api.signOut, { refreshToken });
-        },
-      },
-      storage: storage ?? defaultStorage(),
-      storageNamespace: storageNamespace ?? client.url,
-      ambientSignIns: {
-        signIns: ambientSignIns ?? [oauth()],
-        signInApi,
-        // Mutations that mint no session use the same websocket client.
-        convex: { mutation: (fn, args) => client.mutation(fn, args) },
-      },
-    });
-    return authClient;
+    return buildSpaAuthClient(
+      { convex: client, api, storage, storageNamespace },
+      ambientSignIns ?? [oauth()],
+    );
     // `client` identity is what matters. The other props are read once at
     // construction and are not expected to change.
   }, [client]);

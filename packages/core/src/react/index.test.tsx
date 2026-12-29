@@ -40,7 +40,8 @@ function makeConvexClient() {
   });
 }
 
-// Matches NamespacedStorage's `replace(/[^a-zA-Z0-9]/g, "")`.
+// The storage keys that NamespacedStorage builds for the deployment URL in
+// makeConvexClient.
 const JWT_KEY = `${JWT_STORAGE_KEY}_httpshappyanimal123convexcloud`;
 const REFRESH_KEY = `${REFRESH_TOKEN_STORAGE_KEY}_httpshappyanimal123convexcloud`;
 
