@@ -16,6 +16,7 @@ import {
   REFRESH_TOKEN_STORAGE_KEY,
 } from "../browser/storage.ts";
 import type { TokenBundle } from "../lib/types.ts";
+import { createNextjsAuthClient } from "../ssr/nextjs/createNextjsAuthClient.ts";
 import { useAuthClient } from "./client.tsx";
 import {
   ConvexAuthProvider,
@@ -407,6 +408,41 @@ describe("ConvexAuthProvider with an auth client", () => {
     );
 
     expect(fromHook.at(-1)).toBe(second);
+  });
+
+  test("the provider sets the Convex client's auth from the initialToken prop before the children render", async () => {
+    const { client, authTokens } = makeRecordingConvexClient();
+    const storage = new InMemoryStorage();
+    const auth = createNextjsAuthClient({ convex: client, api: API, storage });
+    const setAuthCalls: number[] = [];
+    function Probe() {
+      setAuthCalls.push(vi.mocked(client.setAuth).mock.calls.length);
+      return null;
+    }
+
+    render(
+      <ConvexAuthProvider auth={auth} initialToken={jwt("session-1")}>
+        <Probe />
+      </ConvexAuthProvider>,
+    );
+
+    expect(setAuthCalls[0]).toBe(1);
+    await waitFor(() => expect(authTokens[0]).toBe(jwt("session-1")));
+    await waitFor(() =>
+      expect(auth.getSnapshot().token).toBe(jwt("session-1")),
+    );
+    expect(storage.getItem(JWT_KEY)).toBe(jwt("session-1"));
+  });
+
+  test("throws if the app passes the initialToken prop with an auth client from the createAuthClient function", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() =>
+      render(
+        <ConvexAuthProvider auth={makeAuthClient()} initialToken={null}>
+          <div />
+        </ConvexAuthProvider>,
+      ),
+    ).toThrow(/This auth client can't take an initial access token/);
   });
 
   test("passing neither the auth nor the client prop throws", () => {

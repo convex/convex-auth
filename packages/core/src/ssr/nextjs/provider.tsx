@@ -120,7 +120,6 @@ export function ConvexAuthNextjsProvider({
           signInRoute,
           refreshRoute,
           signOutRoute,
-          initialAccessToken: initialToken,
         },
         ambientSignIns ?? [oauth()],
       ),
@@ -128,6 +127,9 @@ export function ConvexAuthNextjsProvider({
     [client, convexUrl],
   );
   useDisposeOnUnmount(authClient);
+  // Set the token during render because the children subscribe to queries before
+  // this component's effects run.
+  authClient.setInitialAccessToken(initialToken);
 
   return (
     <AuthProvider authClient={authClient}>

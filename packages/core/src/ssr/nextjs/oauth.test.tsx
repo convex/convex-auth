@@ -15,7 +15,7 @@ import {
   stubReactNative,
 } from "../../methods/oauth/testFlow.ts";
 import { useAuthToken } from "../../react/index.tsx";
-import { ConvexAuthNextjsProvider } from "./client.tsx";
+import { ConvexAuthNextjsProvider } from "./provider.tsx";
 
 const githubApi = {
   startSignInWithGithub: makeFunctionReference<"mutation">(

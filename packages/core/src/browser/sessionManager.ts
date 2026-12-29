@@ -73,7 +73,9 @@ interface AuthClientConfigBase {
   storageNamespace: string;
   /**
    * An access token to store when the client starts, typically provided by an
-   * SSR host. It replaces a persisted access token.
+   * SSR host. It replaces a persisted access token. If the app gets the token
+   * after it creates the client, call {@link AuthClient.setInitialAccessToken}
+   * instead.
    */
   initialAccessToken?: string | null;
   /**
@@ -236,7 +238,7 @@ export class AuthClient {
   readonly #storage: NamespacedStorage;
   readonly #verbose: boolean;
   readonly #lockKey: string;
-  readonly #initialAccessToken: string | null;
+  #initialAccessToken: string | null;
   /**
    * Which side owns the refresh token: this client (SPA) or an httpOnly cookie
    * (SSR). Enforced in {@link AuthClient.#storeFullTokenResult}.
@@ -441,10 +443,10 @@ export class AuthClient {
    * session has loaded. Until then, the client reports `isLoading`.
    *
    * Starting attaches the cross-tab storage listener. The first start also
-   * runs the `onInit` callbacks of the ambient sign-ins, stores the
-   * `initialAccessToken` option, and loads the session from storage. Later
-   * starts return the first load's promise. A start after {@link dispose}
-   * also reads storage again in the background.
+   * runs the `onInit` callbacks of the ambient sign-ins, stores the initial
+   * access token, and loads the session from storage. Later starts return the
+   * first load's promise. A start after {@link dispose} also reads storage
+   * again in the background.
    *
    * The first {@link subscribe} call starts the client too, so most apps
    * never call `init`.
@@ -454,6 +456,35 @@ export class AuthClient {
    */
   init(): Promise<void> {
     return this.#start();
+  }
+
+  /**
+   * Gives the client an access token that a server read from the session
+   * cookie, so that the app's first queries run signed in. Call this method in
+   * the browser before the client starts.
+   *
+   * This method does nothing if the client has already started, if the client
+   * runs on a server, or if the token is `null` or `undefined`. The method
+   * throws if the client is in SPA mode.
+   */
+  setInitialAccessToken(token: string | null | undefined): void {
+    if (this.#mode === "spa") {
+      throw new Error(
+        "[convex-auth] This auth client can't take an initial access token " +
+          "because the client is in SPA mode.",
+      );
+    }
+    if (token == null) return;
+    // On a server, one auth client can serve many users, so it must not keep a
+    // user's token.
+    if (typeof window === "undefined") return;
+    if (this.#firstLoad !== null || token === this.#accessToken) return;
+    this.#initialAccessToken = token;
+    this.#tokenVersion++;
+    this.#accessToken = token;
+    // Set the Convex client's auth now because queries can subscribe before
+    // this client starts.
+    this.convex?.setAuth(this.fetchAccessToken);
   }
 
   /**
@@ -507,13 +538,15 @@ export class AuthClient {
         );
       }
     }
+    // Read the token version before the write below because the app can set a
+    // newer session during the write.
+    const versionBeforeRead = this.#tokenVersion;
     // An initially provided token is considered to be the freshest value, so
     // persist it before the load below reads it back (and so other tabs see
     // it).
     if (this.#initialAccessToken !== null) {
       await this.#storage.set(JWT_STORAGE_KEY, this.#initialAccessToken);
     }
-    const versionBeforeRead = this.#tokenVersion;
     const [accessToken, refreshToken] = await Promise.all([
       this.#storage.get(JWT_STORAGE_KEY),
       this.#storage.get(REFRESH_TOKEN_STORAGE_KEY),

@@ -226,7 +226,7 @@ export function setupConvexAuthNextjs(config: ConvexAuthNextjsConfig) {
     const initialToken = await convexAuthNextjsAccessToken();
     // Lazily import the client component so other consumers of this module
     // don't have to take on those dependencies.
-    const { ConvexAuthNextjsProvider } = await import("./client.tsx");
+    const { ConvexAuthNextjsProvider } = await import("./provider.tsx");
     return (
       <ConvexAuthNextjsProvider
         convexUrl={config.convexUrl}

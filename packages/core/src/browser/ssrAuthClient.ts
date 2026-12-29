@@ -18,7 +18,6 @@ export type SsrAuthClientOptions = {
   signInRoute?: string;
   refreshRoute?: string;
   signOutRoute?: string;
-  initialAccessToken?: string | null;
   ambientSignIns: ReadonlyArray<AmbientSignInClient>;
   replaceUrl?: (url: string) => void;
 };
@@ -98,7 +97,6 @@ export function buildSsrAuthClient(
     },
     storage: options.storage ?? defaultStorage(),
     storageNamespace: options.storageNamespace ?? convex.url,
-    initialAccessToken: options.initialAccessToken,
     ambientSignIns: {
       signIns: options.ambientSignIns,
       signInApi,
