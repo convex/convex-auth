@@ -1,4 +1,6 @@
+import type { ConvexReactClient } from "convex/react";
 import type {
+  IsAuthenticatedFn,
   RefreshResult,
   SlimTokenBundle,
   TokenBundle,
@@ -45,6 +47,19 @@ export interface SsrAuthApi {
 
 /** Config common to both session models. */
 interface AuthClientConfigBase {
+  /**
+   * The app's Convex client.
+   *
+   * @internal
+   */
+  convex?: ConvexReactClient;
+  /**
+   * A reference to the app's `isAuthenticated` query. Subscribing to the
+   * query signs the client out when the server revokes the session.
+   *
+   * @internal
+   */
+  isAuthenticatedQuery?: IsAuthenticatedFn;
   /**
    * The API for calling the sign-in functions of the sign-in methods.
    * Defaults to `ambientSignIns.signInApi`. Pass it when the config has no
@@ -255,6 +270,8 @@ export class AuthClient {
   #storageListener: ((event: StorageEvent) => void) | null = null;
 
   constructor(config: AuthClientConfig) {
+    this.convex = config.convex;
+    this.isAuthenticatedQuery = config.isAuthenticatedQuery;
     this.signInApi = signInApiFor(config);
     this.#storage = new NamespacedStorage(
       config.storage,
@@ -332,6 +349,21 @@ export class AuthClient {
   getAccessToken(): string | null {
     return this.#accessToken;
   }
+
+  /**
+   * The app's Convex client.
+   *
+   * @internal
+   */
+  readonly convex: ConvexReactClient | undefined;
+
+  /**
+   * A reference to the app's `isAuthenticated` query. Subscribing to the query
+   * signs the client out when the server revokes the session.
+   *
+   * @internal
+   */
+  readonly isAuthenticatedQuery: IsAuthenticatedFn | undefined;
 
   /**
    * The API for calling the sign-in functions of the sign-in methods. It works
@@ -523,8 +555,8 @@ export class AuthClient {
   }
 
   /**
-   * Detaches the cross-tab storage listener. Call it when tearing the client
-   * down.
+   * Detaches the cross-tab storage listener. Only the code that created the
+   * client should call it, when tearing the client down.
    *
    * The session and the store subscribers stay, so a disposed client can
    * start again. A later {@link init} or {@link subscribe} call attaches the

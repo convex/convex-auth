@@ -1,11 +1,12 @@
 import { ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { OAUTH_ACTIONS_KEY } from "../methods/oauth/client.ts";
 import type {
   AmbientSignInClient,
   AmbientSignInContext,
 } from "./ambientSignInClient.ts";
-import { buildSpaAuthClient } from "./createAuthClient.ts";
+import { buildSpaAuthClient, createAuthClient } from "./createAuthClient.ts";
 import {
   InMemoryStorage,
   JWT_STORAGE_KEY,
@@ -232,5 +233,30 @@ describe("buildSpaAuthClient", () => {
     await auth.init();
 
     expect(auth.getAccessToken()).toBe("access-1");
+  });
+
+  test("sets the convex and isAuthenticatedQuery properties from the options", () => {
+    const { convex } = stubConvex();
+    const auth = buildSpaAuthClient(
+      { convex, api: API, storage: new InMemoryStorage() },
+      [],
+    );
+
+    expect(auth.convex).toBe(convex);
+    expect(auth.isAuthenticatedQuery).toBe(API.isAuthenticated);
+  });
+});
+
+describe("createAuthClient", () => {
+  test("registers the oauth ambient sign-in", () => {
+    const auth = createAuthClient({
+      convex: stubConvex().convex,
+      api: API,
+      storage: new InMemoryStorage(),
+    });
+
+    expect(
+      auth.ambientSignInValues("oauth").get(OAUTH_ACTIONS_KEY),
+    ).toBeDefined();
   });
 });

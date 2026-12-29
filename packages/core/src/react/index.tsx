@@ -1,10 +1,13 @@
 /**
  * React bindings for Convex Auth.
  *
- * Wrap your app in {@link ConvexAuthProvider} (in place of `ConvexProvider`) to
- * enable authentication. The provider owns the token lifecycle — storing the
- * session, refreshing the access token, signing out — and feeds Convex's
- * `ConvexProviderWithAuth` a `useAuth` hook.
+ * 1. Create the auth client outside your components with
+ *    {@link createAuthClient}.
+ * 2. Wrap your app in {@link ConvexAuthProvider} in place of
+ *    `ConvexProvider`.
+ *
+ * The auth client stores the session, refreshes the access token, and signs
+ * out.
  *
  * Sign-in methods are deliberately not part of this core: each sign-in method
  * (password, OAuth, passkey, …) ships its own authentication API that returns a
@@ -16,9 +19,12 @@
 "use client";
 
 import { ConvexProviderWithAuth, type ConvexReactClient } from "convex/react";
-import { ReactNode, useContext, useMemo } from "react";
+import { type JSX, ReactNode, useContext, useMemo } from "react";
 import type { AmbientSignInClient } from "../browser/ambientSignInClient.ts";
-import { buildSpaAuthClient } from "../browser/createAuthClient.ts";
+import {
+  buildSpaAuthClient,
+  type ConvexAuthClient,
+} from "../browser/createAuthClient.ts";
 import type { TokenStorage } from "../browser/storage.ts";
 import { oauth } from "../methods/oauth/client.ts";
 import type { ConvexAuthApi } from "../lib/types.ts";
@@ -28,46 +34,42 @@ import {
   ConvexAuthActionsContext,
   ConvexAuthTokenContext,
   useAuth,
+  useDisposeOnUnmount,
 } from "./client.tsx";
 
+export {
+  createAuthClient,
+  type ConvexAuthClient,
+  type CreateAuthClientOptions,
+} from "../browser/createAuthClient.ts";
 export type { TokenStorage } from "../browser/storage.ts";
 export type { ConvexAuthApi, TokenBundle } from "../lib/types.ts";
 export type { ConvexAuthActionsContextType } from "./client.tsx";
 
 /**
- * Replace your `ConvexProvider` with this to enable authentication.
+ * The props of {@link ConvexAuthProvider} when the app passes an auth client.
  *
- * ```tsx
- * import { ConvexAuthProvider } from "@convex-dev/auth/react";
- * import { ConvexReactClient } from "convex/react";
- * import { api } from "../convex/_generated/api";
- *
- * const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
- *
- * function Root({ children }: { children: React.ReactNode }) {
- *   return (
- *     <ConvexAuthProvider
- *       client={convex}
- *       api={{
- *         refreshSession: api.auth.refreshSession,
- *         signOut: api.auth.signOut,
- *         isAuthenticated: api.auth.isAuthenticated,
- *       }}
- *     >
- *       {children}
- *     </ConvexAuthProvider>
- *   );
- * }
- * ```
+ * @inline
  */
-export function ConvexAuthProvider({
-  client,
-  api,
-  storage,
-  storageNamespace,
-  ambientSignIns,
-  children,
-}: {
+type AuthClientProps = {
+  /** An auth client that {@link createAuthClient} returns. */
+  auth: ConvexAuthClient;
+  client?: never;
+  api?: never;
+  storage?: never;
+  storageNamespace?: never;
+  ambientSignIns?: never;
+  children: ReactNode;
+};
+
+/**
+ * The props of {@link ConvexAuthProvider} when the provider creates the auth
+ * client.
+ *
+ * @inline
+ */
+type ConvexClientProps = {
+  auth?: never;
   /** Your [`ConvexReactClient`](https://docs.convex.dev/api/classes/react.ConvexReactClient). */
   client: ConvexReactClient;
   /** The app's `refreshSession` and `signOut` mutation references, and its
@@ -116,21 +118,76 @@ export function ConvexAuthProvider({
    */
   ambientSignIns?: AmbientSignInClient[];
   children: ReactNode;
-}) {
-  const authClient = useMemo(() => {
-    return buildSpaAuthClient(
-      { convex: client, api, storage, storageNamespace },
-      ambientSignIns ?? [oauth()],
+};
+
+type ConvexAuthProviderProps = AuthClientProps | ConvexClientProps;
+
+/**
+ * Replace your `ConvexProvider` with this to enable authentication.
+ *
+ * Create the auth client once, outside your components, and pass it as the
+ * `auth` prop:
+ *
+ * ```tsx
+ * import { ConvexAuthProvider, createAuthClient } from "@convex-dev/auth/react";
+ * import { ConvexReactClient } from "convex/react";
+ * import { api } from "../convex/_generated/api";
+ *
+ * const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
+ * const auth = createAuthClient({ convex, api: api.auth });
+ *
+ * function Root({ children }: { children: React.ReactNode }) {
+ *   return <ConvexAuthProvider auth={auth}>{children}</ConvexAuthProvider>;
+ * }
+ * ```
+ *
+ * The provider starts the auth client from the `auth` prop. The auth client
+ * keeps running when the provider unmounts, so a remounted provider shows the
+ * session at once.
+ */
+export function ConvexAuthProvider(props: AuthClientProps): JSX.Element;
+/**
+ * Replace your `ConvexProvider` with this to enable authentication.
+ *
+ * With the `client` and `api` props, the provider creates its own auth client
+ * and disposes it when the provider unmounts.
+ */
+export function ConvexAuthProvider(props: ConvexClientProps): JSX.Element;
+export function ConvexAuthProvider(props: ConvexAuthProviderProps) {
+  if (props.auth !== undefined && props.client !== undefined) {
+    throw new Error(
+      "[convex-auth] Pass ConvexAuthProvider either the auth prop or the " +
+        "client and api props, not both.",
     );
-    // `client` identity is what matters. The other props are read once at
-    // construction and are not expected to change.
-  }, [client]);
+  }
+  const authClient = useMemo(() => {
+    if (props.auth !== undefined) return props.auth;
+    if (props.client === undefined) {
+      throw new Error(
+        "[convex-auth] ConvexAuthProvider needs an auth client. Create one " +
+          "with createAuthClient and pass it as the auth prop.",
+      );
+    }
+    return buildSpaAuthClient(
+      {
+        convex: props.client,
+        api: props.api,
+        storage: props.storage,
+        storageNamespace: props.storageNamespace,
+      },
+      props.ambientSignIns ?? [oauth()],
+    );
+    // The identities of the `auth` and `client` props are what matter. The
+    // other props are read once at construction and are not expected to
+    // change.
+  }, [props.auth, props.client]);
+  useDisposeOnUnmount(props.auth === undefined ? authClient : null);
 
   return (
     <AuthProvider authClient={authClient}>
-      <ConvexProviderWithAuth client={client} useAuth={useAuth}>
-        <SessionWatcher isAuthenticated={api.isAuthenticated} />
-        {children}
+      <ConvexProviderWithAuth client={authClient.convex} useAuth={useAuth}>
+        <SessionWatcher isAuthenticated={authClient.isAuthenticatedQuery} />
+        {props.children}
       </ConvexProviderWithAuth>
     </AuthProvider>
   );

@@ -43,6 +43,7 @@ import {
   AuthProvider,
   SessionWatcher,
   useAuth,
+  useDisposeOnUnmount,
   type AuthSignInApi,
 } from "../../react/client.tsx";
 
@@ -201,6 +202,7 @@ export function ConvexAuthNextjsProvider({
     return { authClient, convex };
     // `client`/`convexUrl` identity is what matters; other props are read once.
   }, [client, convexUrl]);
+  useDisposeOnUnmount(authClient);
 
   const isAuthenticated = useMemo(
     () =>
