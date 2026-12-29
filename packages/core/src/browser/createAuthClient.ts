@@ -26,9 +26,10 @@ export function buildSpaAuthClient(
 ): AuthClient {
   const { api, convex } = options;
   const url = convex.url;
-  // Refresh and sign-out use their own HTTP client. The websocket client
-  // pauses while it waits for a token, so a refresh sent over it would
-  // deadlock.
+  // Refresh and sign-out go over a *separate* HTTP client, not the websocket
+  // `convex` client. A refresh happens while `convex` is paused waiting for a
+  // token, so calling it through `convex` would deadlock on the very handshake
+  // the refresh is meant to satisfy.
   const httpClient = new ConvexHttpClient(url, { logger: convex.logger });
   // Sign-in functions can go through the websocket client because it is not
   // paused before the user signs in.
