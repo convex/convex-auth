@@ -360,17 +360,14 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
       },
       createUser: async (args: {
         profile: Profile;
-      }): Promise<{ userId: string }> => {
-        return await ctx.runMutation(
-          component.public._internal_dangerous_createUser,
-          {
-            claims: {
-              method: name,
-              profile: args.profile,
-            },
-            createUserHandle: await createFunctionHandle(createUser),
+      }): Promise<{ userId: string; newUser: string }> => {
+        return await ctx.runMutation(component.public.createUser, {
+          claims: {
+            method: name,
+            profile: args.profile,
           },
-        );
+          createUserHandle: await createFunctionHandle(createUser),
+        });
       },
       revokeOtherSessions: async (): Promise<void> => {
         const identity = await ctx.auth.getUserIdentity();
@@ -398,6 +395,20 @@ export function setupConvexAuth<UsersTable extends string = "users">(options: {
           userId,
         });
         await revokeListedSessions(ctx, sessions);
+      },
+      createSession: async (args: {
+        authenticatedUser: string;
+        profile: Profile;
+      }): Promise<TokenBundle> => {
+        return await ctx.runMutation(component.public.createSession, {
+          authenticatedUser: args.authenticatedUser,
+          claims: {
+            method: name,
+            profile: args.profile,
+          },
+          onSignInHandle: await onSignInHandle(),
+          ...ttl,
+        });
       },
     });
 

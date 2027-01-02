@@ -94,7 +94,7 @@ const fakeCore = {
         if (helperFailure.error !== undefined) {
           throw helperFailure.error;
         }
-        return { userId: bundle.userId };
+        return { userId: bundle.userId, newUser: "new-user-attestation" };
       },
       completeSignIn: async ({ userId, profile }) => {
         // The fake core runs against the component's own schema.
@@ -112,6 +112,9 @@ const fakeCore = {
           throw helperFailure.error;
         }
         return bundle;
+      },
+      createSession: async () => {
+        throw new Error("createSession is not used by redemption");
       },
       revokeOtherSessions: async () => {
         throw new Error("revokeOtherSessions is not used by redemption");
