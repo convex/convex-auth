@@ -12,6 +12,7 @@ import { emailByNormalizedEmail } from "./email/helpers.ts";
 import { sha256Hex } from "../lib/crypto.ts";
 import { registerAttestationSigner } from "../lib/attestationSigner.fixture.ts";
 import {
+  SESSION_USER_ATTESTATION,
   NEW_USER_ATTESTATION,
   AUTHENTICATED_USER_ATTESTATION,
 } from "../lib/attestationKinds.ts";
@@ -154,4 +155,9 @@ export async function seedChallenge(
       expiresAt: args.expiresAt ?? Date.now() + 60_000,
     });
   });
+}
+
+/** A session-user attestation of the core for `userId`. */
+export async function sessionUser(t: object, userId: string): Promise<string> {
+  return await signersOf(t).core.attest(SESSION_USER_ATTESTATION, { userId });
 }

@@ -3,7 +3,7 @@
 // becomes primary; a later address is secondary.
 
 import { Infer, v } from "convex/values";
-import { verifyAuthenticatedUser } from "../../custom.ts";
+import { verifyAuthenticatedUser, verifySessionUser } from "../../custom.ts";
 import { mutation } from "../_generated/server.ts";
 import {
   ADD_EMAIL_TTL_MS,
@@ -46,10 +46,6 @@ export const check = mutation({
  * authentication. Fails with `EMAIL_TAKEN` when a user has already verified
  * the address.
  *
- * `complete`, the second step of this challenge
- * (`challenge.addEmail.complete`), records the address on the user of this
- * attestation. A different `userId` there fails with `WRONG_USER`.
- *
  * Throws when `authenticatedUser` is not a valid authenticated-user
  * attestation.
  */
@@ -89,16 +85,17 @@ const completeResult = v.union(
 type CompleteResult = Infer<typeof completeResult>;
 
 /**
- * Complete an `addEmail` challenge: record the address for the user. The
- * `userId` must be the one given at start; another user fails with
- * `WRONG_USER`, and the challenge stays. Fails with `EMAIL_TAKEN` when
- * another user verified the address after the start.
+ * Complete an `addEmail` challenge: record the address for the user.
+ * `sessionUser` is the session-user attestation of the core
+ * (`attestSessionUser`). The signed-in user must be the user of the start;
+ * another user fails with `WRONG_USER`, and the challenge stays. Fails with
+ * `EMAIL_TAKEN` when another user verified the address after the start.
  */
 export const complete = mutation({
-  args: { ...vClaimArgs, userId: v.string() },
+  args: { ...vClaimArgs, sessionUser: v.string() },
   returns: completeResult,
   handler: async (ctx, args): Promise<CompleteResult> => {
-    const { userId } = args;
+    const { userId } = await verifySessionUser(args.sessionUser);
     const claim = await claimChallenge(ctx, {
       emailCode: args.emailCode,
       browserSecret: args.browserSecret,

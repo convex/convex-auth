@@ -7,7 +7,7 @@ import { Infer, v } from "convex/values";
 import { mutation } from "../_generated/server.ts";
 import { ADD_EMAIL_TTL_MS, VALIDATE_EMAIL_COPY } from "../helpers.ts";
 import { normalizeEmail, startFreeAddressUserError } from "../validation.ts";
-import { verifyAuthenticatedUser } from "../../custom.ts";
+import { verifyAuthenticatedUser, verifySessionUser } from "../../custom.ts";
 import {
   vStartArgs,
   vClaimArgs,
@@ -36,19 +36,35 @@ export const check = mutation({
 });
 
 /**
- * Start a `changeEmail` challenge for the user of the authenticated-user
- * attestation `authenticatedUser`: a component verified the user just before
- * (for example, with the current password). Fails with `EMAIL_TAKEN` when a
- * user has already verified the address.
+ * Start a `changeEmail` challenge for the signed-in user. The function
+ * requires a session and a new authentication of the same user:
  *
- * Throws when `authenticatedUser` is not a valid authenticated-user
- * attestation.
+ * - `sessionUser` is the session-user attestation of the core
+ *   (`attestSessionUser`).
+ * - `authenticatedUser` is an authenticated-user attestation: a component
+ *   verified the user just before (for example, with the current password).
+ *
+ * Fails with `EMAIL_TAKEN` when a user has already verified the address.
+ *
+ * Throws when an attestation is not valid, or when the two attestations are
+ * for different users.
  */
 export const start = mutation({
-  args: { ...vStartArgs, authenticatedUser: v.string() },
+  args: {
+    ...vStartArgs,
+    sessionUser: v.string(),
+    authenticatedUser: v.string(),
+  },
   returns: startFreeAddressResult,
   handler: async (ctx, args): Promise<StartFreeAddressResult> => {
-    const { userId } = await verifyAuthenticatedUser(args.authenticatedUser);
+    const { userId } = await verifySessionUser(args.sessionUser);
+    const authenticated = await verifyAuthenticatedUser(args.authenticatedUser);
+    if (authenticated.userId !== userId) {
+      throw new Error(
+        "Invalid attestations: the authenticated user is not the signed-in " +
+          "user.",
+      );
+    }
     const error = await startFreeAddressPreconditions(
       ctx,
       args.email,
@@ -84,9 +100,10 @@ type CompleteResult = Infer<typeof completeResult>;
 
 /**
  * Complete a `changeEmail` challenge: remove the old primary address and
- * record the new one as primary. The `userId` must be the one given at
- * start; another user fails with `WRONG_USER`, and
- * the challenge stays.
+ * record the new one as primary. `sessionUser` is the session-user
+ * attestation of the core (`attestSessionUser`). The signed-in user must be
+ * the one of the start; another user fails with `WRONG_USER`, and the
+ * challenge stays.
  *
  * This can fail with `EMAIL_TAKEN` in the very rare case where the email is
  * assigned to someone else on verification. This can happen in the following scenario:
@@ -98,10 +115,10 @@ type CompleteResult = Infer<typeof completeResult>;
  *   is no longer available, so the completion fails with `EMAIL_TAKEN`.
  */
 export const complete = mutation({
-  args: { ...vClaimArgs, userId: v.string() },
+  args: { ...vClaimArgs, sessionUser: v.string() },
   returns: completeResult,
   handler: async (ctx, args): Promise<CompleteResult> => {
-    const { userId } = args;
+    const { userId } = await verifySessionUser(args.sessionUser);
     const claim = await claimChallenge(ctx, {
       emailCode: args.emailCode,
       browserSecret: args.browserSecret,

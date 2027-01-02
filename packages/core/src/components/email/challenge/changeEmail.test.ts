@@ -7,6 +7,7 @@ import {
 import { api } from "../_generated/api.ts";
 import {
   authenticatedUserAttestation,
+  sessionUser,
   seedEmail,
   seedChallenge,
   setup as setupComponent,
@@ -46,7 +47,7 @@ describe("challenge.changeEmail.complete", () => {
     const result = await t.mutation(api.challenge.changeEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      sessionUser: await sessionUser(t, "user1"),
     });
     expect(result).toEqual({
       success: true,
@@ -73,7 +74,7 @@ describe("challenge.changeEmail.complete", () => {
     const result = await t.mutation(api.challenge.changeEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      sessionUser: await sessionUser(t, "user1"),
     });
     expect(result).toEqual({
       success: true,
@@ -101,7 +102,7 @@ describe("challenge.changeEmail.complete", () => {
       await t.mutation(api.challenge.changeEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user1",
+        sessionUser: await sessionUser(t, "user1"),
       }),
     ).toEqual({ success: false, userError: { error: "EMAIL_TAKEN" } });
     // The old primary stays in place.
@@ -127,7 +128,7 @@ describe("the userId of a changeEmail challenge", () => {
       await t.mutation(api.challenge.changeEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user2",
+        sessionUser: await sessionUser(t, "user2"),
       }),
     ).toEqual({ success: false, userError: { error: "WRONG_USER" } });
     // The primary address of each user stays in place.
@@ -142,7 +143,7 @@ describe("the userId of a changeEmail challenge", () => {
       await t.mutation(api.challenge.changeEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user1",
+        sessionUser: await sessionUser(t, "user1"),
       }),
     ).toMatchObject({ success: true, userId: "user1" });
   });
@@ -168,7 +169,7 @@ describe("concurrent challenges for one address", () => {
     const first = await t.mutation(api.challenge.changeEmail.complete, {
       emailCode: "code1",
       browserSecret: "secret1",
-      userId: "user1",
+      sessionUser: await sessionUser(t, "user1"),
     });
     expect(first).toMatchObject({ success: true, userId: "user1" });
 
@@ -180,7 +181,7 @@ describe("concurrent challenges for one address", () => {
     const second = await t.mutation(api.challenge.changeEmail.complete, {
       emailCode: "code2",
       browserSecret: "secret2",
-      userId: "user2",
+      sessionUser: await sessionUser(t, "user2"),
     });
     expect(second).toEqual({
       success: false,
@@ -207,14 +208,14 @@ describe("concurrent challenges for one address", () => {
       await t.mutation(api.challenge.changeEmail.complete, {
         emailCode: "code1",
         browserSecret: "secret1",
-        userId: "user1",
+        sessionUser: await sessionUser(t, "user1"),
       }),
     ).toMatchObject({ success: true, userId: "user1" });
     expect(
       await t.mutation(api.challenge.changeEmail.complete, {
         emailCode: "code2",
         browserSecret: "secret2",
-        userId: "user2",
+        sessionUser: await sessionUser(t, "user2"),
       }),
     ).toEqual({ success: false, userError: { error: "EMAIL_TAKEN" } });
   });
@@ -230,6 +231,7 @@ describe("challenge.changeEmail.start", () => {
         email: "new@example.com",
         url: URL,
         emailSender: await stubEmailSender(t),
+        sessionUser: await sessionUser(t, "user1"),
         authenticatedUser: await authenticatedUserAttestation(t, "user1"),
       });
     expect(result).toMatchObject({ success: true });
@@ -254,7 +256,7 @@ describe("challenge.changeEmail.start", () => {
       await t.mutation(api.challenge.changeEmail.complete, {
         emailCode: emailCodeInLink(sent[0].text),
         browserSecret: result.browserSecret,
-        userId: "user1",
+        sessionUser: await sessionUser(t, "user1"),
       }),
     ).toEqual({
       success: true,
@@ -267,6 +269,38 @@ describe("challenge.changeEmail.start", () => {
     ).toEqual([{ email: "new@example.com", isPrimary: true }]);
   });
 
+  test("throws when the authenticated user is not the signed-in user, and sends nothing", async () => {
+    const t = setup();
+    await expect(
+      t
+        .withRequestMetadata({ ip: IP })
+        .mutation(api.challenge.changeEmail.start, {
+          email: "new@example.com",
+          url: URL,
+          emailSender: await stubEmailSender(t),
+          sessionUser: await sessionUser(t, "user1"),
+          authenticatedUser: await authenticatedUserAttestation(t, "user2"),
+        }),
+    ).rejects.toThrow("the authenticated user is not the signed-in user");
+    expect(await sentEmails(t)).toEqual([]);
+  });
+
+  test("requires a session-user attestation of the core, and sends nothing", async () => {
+    const t = setup();
+    await expect(
+      t
+        .withRequestMetadata({ ip: IP })
+        .mutation(api.challenge.changeEmail.start, {
+          email: "new@example.com",
+          url: URL,
+          emailSender: await stubEmailSender(t),
+          sessionUser: await authenticatedUserAttestation(t, "user1"),
+          authenticatedUser: await authenticatedUserAttestation(t, "user1"),
+        }),
+    ).rejects.toThrow("Invalid attestation");
+    expect(await sentEmails(t)).toEqual([]);
+  });
+
   test("rejects a taken address with EMAIL_TAKEN", async () => {
     const t = setup();
     await seedEmail(t, "user2", "new@example.com", true);
@@ -276,6 +310,7 @@ describe("challenge.changeEmail.start", () => {
         email: "new@example.com",
         url: URL,
         emailSender: await stubEmailSender(t),
+        sessionUser: await sessionUser(t, "user1"),
         authenticatedUser: await authenticatedUserAttestation(t, "user1"),
       });
     expect(result).toEqual({
@@ -307,6 +342,7 @@ describe("challenge.changeEmail.check", () => {
         email: "new@example.com",
         url: URL,
         emailSender: await stubEmailSender(t),
+        sessionUser: await sessionUser(t, "user1"),
         authenticatedUser: await authenticatedUserAttestation(t, "user1"),
       });
     expect(start).toMatchObject({ success: true });
