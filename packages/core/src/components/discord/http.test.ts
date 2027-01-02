@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api.ts";
 import schema from "./schema.ts";
 import { testCallbackMethods } from "../../lib/oauth/componentContract.fixture.ts";
-import { decryptTicketPayload } from "../../lib/oauth/crypto.ts";
 import { sha256Hex } from "../../lib/crypto.ts";
 import { OAUTH_CODE_PARAM, OAUTH_ERROR_PARAM } from "../../lib/oauthParams.ts";
 
@@ -125,13 +124,13 @@ describe("discord callback", () => {
     const headers = userCall.init.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer access-1");
 
-    const ticket = await t.mutation(api.provider.claimTicket, {
-      ticketCodeHash: await sha256Hex(code!),
-      stateHash: await sha256Hex(state),
+    const redeemed = await t.mutation(api.provider.redeemTicket, {
+      ticketCode: code!,
+      state,
     });
-    const payload = JSON.parse(
-      await decryptTicketPayload(code!, ticket!.encryptedPayload),
-    ) as { userInfoResponses: { user: { id: string; username: string } } };
+    const payload = JSON.parse(redeemed!.payload) as {
+      userInfoResponses: { user: { id: string; username: string } };
+    };
     expect(payload.userInfoResponses.user.id).toBe("80351110224678912");
     expect(payload.userInfoResponses.user.username).toBe("nelly");
   });
