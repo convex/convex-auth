@@ -17,6 +17,7 @@ import { registerAttestationSigner } from "../lib/attestationSigner.fixture.ts";
 import {
   AUTHENTICATED_USER_ATTESTATION,
   NEW_USER_ATTESTATION,
+  SESSION_USER_ATTESTATION,
 } from "../lib/attestationKinds.ts";
 
 export const modules = import.meta.glob("./passkey/**/*.ts");
@@ -59,6 +60,15 @@ export async function newUserAttestation(
     throw new Error("Make the test instance with `setup`.");
   }
   return await signer.attest(NEW_USER_ATTESTATION, { userId });
+}
+
+/** A session-user attestation of the core for `userId`. */
+export async function sessionUser(t: object, userId: string): Promise<string> {
+  const signer = coreSigners.get(t);
+  if (signer === undefined) {
+    throw new Error("Make the test instance with `setup`.");
+  }
+  return await signer.attest(SESSION_USER_ATTESTATION, { userId });
 }
 
 /**
@@ -127,11 +137,11 @@ export async function register(
     credential,
   });
   const result = await t.mutation(
-    api.registration._internal_dangerous_finishRegistrationForExistingUser,
+    api.registration.finishRegistrationForExistingUser,
     {
       expectedRpId: RP_ID,
       expectedOrigin: ORIGIN,
-      verifiedUserId: userId,
+      sessionUser: await sessionUser(t, userId),
       name: options.name,
       response: registrationResponse({
         credential,
